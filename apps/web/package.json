@@ -14,13 +14,13 @@
     "@mcpedia/api": "workspace:*",
     "@mcpedia/config": "workspace:*",
     "@mcpedia/core": "workspace:*",
-    "@mcpedia/db": "workspace:*",
-    "@mcpedia/queue": "workspace:*",
     "@mcpedia/types": "workspace:*",
     "@orpc/server": "1.16.6",
     "@tailwindcss/typography": "^0.5.19",
     "@tanstack/react-query": "^5.108.4",
     "@tanstack/react-router": "1.170.46",
+    "@ui-sdk/core": "0.1.0-beta.23",
+    "@ui-sdk/react": "0.1.0-beta.23",
     "better-auth": "1.7.28",
     "github-slugger": "^2.0.0",
     "lucide-react": "^1.81.0",
@@ -32,7 +32,6 @@
     "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "^26",
     "@types/react": "^19",

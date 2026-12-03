@@ -45,6 +45,7 @@ import Markdown from "#/components/Markdown"
 import RelatedGrid from "#/components/RelatedGrid"
 import RevisionList from "#/components/RevisionList"
 import TOC from "#/components/TOC"
+import { Chip, Eyebrow } from "#/components/ui"
 import {
 	type DocumentResult,
 	useDocumentQuery,
@@ -71,34 +72,36 @@ import { InlineExport, inlineExportTarget } from "#/routes/inline-export"
 import { isAdmin } from "#/screens/gate"
 
 /**
- * The custom frontmatter badges — CTF documents carry points, difficulty,
- * category and event, and the Next page surfaced them as coloured chips.
+ * The custom frontmatter badges.
  *
- * Colour and icon are chosen by value shape first (number, boolean, array) and
- * only then by value pattern, which is the order the original used.
+ * CTF documents carry points, difficulty, category and event, and the original
+ * page surfaced them as coloured chips. The classification order is preserved
+ * exactly — value shape first (number, boolean, array), then value pattern —
+ * because it decides which chip a `difficulty: "hard"` gets and the two orders
+ * disagree on that document.
+ *
+ * The colours now come from the theme's five signal tokens rather than from
+ * Tailwind's palette. `emerald-500` on a warm paper background was a third
+ * colour family the rest of the page never used; `--ok` is the same green the
+ * queue badge and the copy confirmation already speak in.
  */
 function CustomFieldBadges({ doc }: { doc: Record<string, unknown> }) {
 	const entries = customFieldEntries(doc)
 	if (entries.length === 0) return null
 
 	return (
-		<div className="flex flex-wrap items-center gap-2 mt-4 pt-3.5 border-t border-[var(--border-color)]">
+		<div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-[var(--border-color)] pt-3.5">
 			{entries.map(([key, value]) => {
 				const label = customFieldLabel(key)
-				let colorClass =
-					"bg-[var(--bg-elevated)] border-[var(--border-color)] text-[var(--text-secondary)]"
+				let tone: "neutral" | "ok" | "warn" | "danger" = "neutral"
 				let displayValue: string
 				let IconComponent = Tag
 
 				if (typeof value === "number") {
-					colorClass =
-						"bg-[var(--bg-elevated)] border-[var(--border-color)] text-[var(--text-primary)] font-semibold"
 					IconComponent = Target
 					displayValue = `${value} pts`
 				} else if (typeof value === "boolean") {
-					colorClass = value
-						? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-semibold"
-						: "bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold"
+					tone = value ? "ok" : "danger"
 					IconComponent = value ? CheckCircle2 : XCircle
 					displayValue = value ? "Solved" : "Pending"
 				} else if (Array.isArray(value)) {
@@ -107,27 +110,20 @@ function CustomFieldBadges({ doc }: { doc: Record<string, unknown> }) {
 				} else {
 					const v = String(value).toLowerCase()
 					if (/^(easy|simple|beginner)/i.test(v)) {
-						colorClass =
-							"bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-semibold"
+						tone = "ok"
 						displayValue = "Easy"
 					} else if (/^(medium|intermediate)/i.test(v)) {
-						colorClass =
-							"bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400 font-semibold"
+						tone = "warn"
 						displayValue = "Medium"
 					} else if (/^(hard|expert|advanced)/i.test(v)) {
-						colorClass =
-							"bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold"
+						tone = "danger"
 						displayValue = "Hard"
 					} else if (
 						/^(pwn|web|crypto|misc|forensic|reverse|binary)/i.test(v)
 					) {
-						colorClass =
-							"bg-[var(--bg-elevated)] border-[var(--border-color)] text-[var(--text-primary)] font-bold"
 						IconComponent = Zap
 						displayValue = v.toUpperCase()
 					} else if (/ctf|def.?con|event/i.test(v)) {
-						colorClass =
-							"bg-[var(--bg-elevated)] border-[var(--border-color)] text-[var(--text-primary)]"
 						IconComponent = Trophy
 						displayValue = String(value)
 					} else {
@@ -136,21 +132,18 @@ function CustomFieldBadges({ doc }: { doc: Record<string, unknown> }) {
 				}
 
 				return (
-					<span
-						key={key}
-						className={`inline-flex items-center gap-1.5 px-2.5 py-1 border rounded-md text-xs font-mono transition-colors ${colorClass}`}
-					>
-						<IconComponent className="w-3.5 h-3.5 opacity-80" />
-						<span className="text-[var(--text-muted)] font-sans">{label}:</span>
+					<Chip key={key} tone={tone}>
+						<IconComponent className="h-3 w-3 opacity-70" />
+						<span className="font-sans text-[var(--text-muted)]">{label}:</span>
 						<span>{displayValue}</span>
-					</span>
+					</Chip>
 				)
 			})}
 		</div>
 	)
 }
 
-/** A folder that exists as a path but holds no documents. */
+/** A folder that exists as a path and holds documents or subfolders. */
 function FolderIndex({
 	section,
 	folderSlug,
@@ -166,18 +159,21 @@ function FolderIndex({
 	const itemCount = folders.length + documents.length
 
 	return (
-		<div className="space-y-8">
-			<nav className="flex items-center gap-2 text-xs text-[var(--text-dim)] flex-wrap">
+		<div className="space-y-10">
+			<nav
+				aria-label="Breadcrumb"
+				className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[var(--text-dim)]"
+			>
 				<Link
 					to="/"
-					className="hover:text-[var(--text-primary)] transition-colors"
+					className="transition-colors hover:text-[var(--text-primary)]"
 				>
 					{SITE_NAME}
 				</Link>
-				<span>/</span>
+				<span aria-hidden>/</span>
 				<DocLink
 					to={section}
-					className="hover:text-[var(--text-primary)] transition-colors"
+					className="transition-colors hover:text-[var(--text-primary)]"
 				>
 					{info.label}
 				</DocLink>
@@ -196,14 +192,15 @@ function FolderIndex({
 						const path = `${section}/${all.slice(0, i + 1).join("/")}`
 						const isLast = i === all.length - 1
 						return (
-							<span key={path} className="flex items-center gap-2">
-								<span>/</span>
+							<span key={path} className="flex items-center gap-1.5">
+								<span aria-hidden>/</span>
 								<DocLink
 									to={path}
+									aria-current={isLast ? "page" : undefined}
 									className={
 										isLast
-											? "text-[var(--text-primary)] font-semibold"
-											: "hover:text-[var(--text-primary)]"
+											? "font-semibold text-[var(--text-primary)]"
+											: "transition-colors hover:text-[var(--text-primary)]"
 									}
 								>
 									{slugToTitle(part)}
@@ -213,118 +210,116 @@ function FolderIndex({
 					})}
 			</nav>
 
-			<div className="bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl p-6 shadow-xs">
-				<div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-					<div className="flex items-center gap-3.5">
-						<div className="w-10 h-10 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-color)] flex items-center justify-center text-[var(--text-primary)]">
-							<Folder className="w-5 h-5" />
-						</div>
-						<div>
-							<h1 className="text-2xl font-bold text-[var(--text-primary)] tracking-tight">
-								{folderName}
-							</h1>
-							<p className="text-xs text-[var(--text-muted)] mt-0.5 font-mono">
-								Directory: <code>{folderSlug}</code>
-							</p>
-						</div>
-					</div>
-
-					<div className="flex items-center gap-2">
-						<span className="text-xs font-mono text-[var(--text-muted)] bg-[var(--bg-elevated)] border border-[var(--border-color)] px-2.5 py-1 rounded">
-							{itemCount} item{itemCount !== 1 ? "s" : ""}
-						</span>
-						<DocLink
-							to={`/${folderSlug}/export`}
-							className="inline-flex items-center gap-1.5 text-xs bg-[var(--brand)] hover:opacity-90 text-[var(--brand-fg)] px-3 py-1.5 rounded font-semibold transition-all shadow-xs"
-							title={`Export all ${folderName} documents as a single PDF report`}
-						>
-							<FileDown className="w-3.5 h-3.5" />
-							<span>Export PDF</span>
-						</DocLink>
-					</div>
+			<header className="border-b border-[var(--border-color)] pb-6">
+				<div className="mb-2 flex items-center gap-2.5">
+					<span
+						aria-hidden
+						className="flex h-9 w-9 items-center justify-center rounded-[var(--radius)] border border-[var(--border-color)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+					>
+						<Folder className="h-4 w-4" />
+					</span>
+					<Eyebrow as="div" className="text-[var(--text-dim)]">
+						Directory · {folderSlug}
+					</Eyebrow>
 				</div>
-			</div>
+
+				<h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+					{folderName}
+				</h1>
+
+				<div className="mt-4 flex flex-wrap items-center gap-2">
+					<Chip tone={itemCount > 0 ? "neutral" : "warn"}>
+						{itemCount} {itemCount === 1 ? "item" : "items"}
+					</Chip>
+					<DocLink
+						to={`/${folderSlug}/export`}
+						title={`Export every page under ${folderName}`}
+						className="inline-flex h-7 items-center gap-1.5 rounded-[var(--radius)] border border-[var(--border-color)] bg-[var(--bg-surface)] px-2.5 font-mono text-[11px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
+					>
+						<FileDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+						<span>Export PDF</span>
+					</DocLink>
+				</div>
+			</header>
 
 			{folders.length > 0 && (
-				<div>
-					<h2 className="text-xs font-bold text-[var(--text-muted)] uppercase mb-3 tracking-wider font-mono flex items-center gap-2">
-						<Folder className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-						<span>Subfolders ({folders.length})</span>
-					</h2>
-					<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+				<section>
+					<Eyebrow icon={<Folder className="h-3 w-3" />} className="mb-3">
+						Subfolders · {folders.length}
+					</Eyebrow>
+					<div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
 						{folders.map((folder) => (
 							<DocLink
 								key={folder.name}
 								to={`/${folderSlug}/${folder.name}`}
-								className="group flex items-center gap-3 p-3.5 bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-color)] hover:border-[var(--text-muted)] rounded-lg transition-colors shadow-xs"
+								className="group flex items-center gap-2.5 rounded-[var(--radius-lg)] border border-[var(--border-color)] bg-[var(--bg-surface)] p-3.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-hover)]"
 							>
-								<Folder className="w-4 h-4 text-[var(--text-muted)]" />
-								<div className="flex-1 min-w-0">
-									<div className="text-xs font-semibold text-[var(--text-primary)] group-hover:underline truncate">
+								<Folder className="h-4 w-4 shrink-0 text-[var(--text-dim)]" />
+								<div className="min-w-0 flex-1">
+									<div className="truncate text-xs font-semibold text-[var(--text-primary)] group-hover:underline">
 										{slugToTitle(folder.name)}
 									</div>
-									<div className="text-[11px] text-[var(--text-muted)] font-mono mt-0.5">
-										{folder.docCount} document{folder.docCount !== 1 ? "s" : ""}
+									<div className="mt-0.5 font-mono text-[11px] text-[var(--text-dim)]">
+										{folder.docCount} page{folder.docCount !== 1 ? "s" : ""}
 									</div>
 								</div>
 							</DocLink>
 						))}
 					</div>
-				</div>
+				</section>
 			)}
 
 			{documents.length > 0 && (
-				<div>
-					<h2 className="text-xs font-bold text-[var(--text-muted)] uppercase mb-3 tracking-wider font-mono flex items-center gap-2">
-						<FileText className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-						<span>Documents ({documents.length})</span>
-					</h2>
-					<div className="space-y-2">
+				<section>
+					<Eyebrow icon={<FileText className="h-3 w-3" />} className="mb-3">
+						Pages · {documents.length}
+					</Eyebrow>
+					<ul className="border-t border-[var(--border-color)]">
 						{documents.map((doc) => (
-							<DocLink
-								key={doc.slug}
-								to={doc.slug}
-								className="group flex items-center justify-between gap-4 p-4 bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-color)] hover:border-[var(--text-muted)] rounded-lg transition-colors shadow-xs"
-							>
-								<div className="flex items-center gap-3 min-w-0">
-									<FileText className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-									<div className="min-w-0">
-										<div className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] group-hover:underline truncate">
-											{doc.title}
-										</div>
-										{doc.tags.length > 0 && (
-											<div className="flex flex-wrap gap-1 mt-1.5">
-												{doc.tags.slice(0, 4).map((t) => (
-													<span
-														key={t}
-														className="text-[10px] px-1.5 py-0.2 bg-[var(--bg-elevated)] border border-[var(--border-color)] rounded text-[var(--text-muted)] font-mono"
-													>
-														#{t}
-													</span>
-												))}
+							<li key={doc.slug}>
+								<DocLink
+									to={doc.slug}
+									className="group flex items-center justify-between gap-4 border-b border-[var(--border-color)] py-3 transition-colors hover:bg-[var(--bg-surface)]"
+								>
+									<div className="flex min-w-0 items-center gap-2.5">
+										<FileText className="h-3.5 w-3.5 shrink-0 text-[var(--text-dim)]" />
+										<div className="min-w-0">
+											<div className="truncate text-[13px] font-semibold text-[var(--text-primary)] group-hover:underline">
+												{doc.title}
 											</div>
-										)}
+											{doc.tags.length > 0 && (
+												<div className="mt-1 flex flex-wrap gap-1.5">
+													{doc.tags.slice(0, 4).map((t) => (
+														<span
+															key={t}
+															className="font-mono text-[10px] text-[var(--text-dim)]"
+														>
+															#{t}
+														</span>
+													))}
+												</div>
+											)}
+										</div>
 									</div>
-								</div>
-
-								<time className="text-xs text-[var(--text-dim)] shrink-0 font-mono flex items-center gap-1">
-									<Clock className="w-3 h-3" />
-									<span>
-										{new Date(doc.updatedAt).toLocaleDateString(undefined, {
-											month: "short",
-											day: "numeric",
-										})}
-									</span>
-								</time>
-							</DocLink>
+									<time className="flex shrink-0 items-center gap-1 font-mono text-[11px] text-[var(--text-dim)]">
+										<Clock className="h-3 w-3" />
+										<span>
+											{new Date(doc.updatedAt).toLocaleDateString(undefined, {
+												month: "short",
+												day: "numeric",
+											})}
+										</span>
+									</time>
+								</DocLink>
+							</li>
 						))}
-					</div>
-				</div>
+					</ul>
+				</section>
 			)}
 
 			{itemCount === 0 && (
 				<EmptyState
-					title="No documents in this directory"
+					title="Nothing in this directory"
 					description="This path exists but nothing is published under it."
 					icon={Folder}
 				/>
@@ -359,12 +354,15 @@ function DocumentView({
 	const canEdit = isAdmin(me ?? null)
 
 	return (
-		<div className="flex items-start gap-8">
-			<article className="flex-1 min-w-0">
-				<nav className="flex items-center gap-2 text-xs text-[var(--text-dim)] mb-4 flex-wrap font-mono">
+		<div className="flex items-start gap-10">
+			<article className="min-w-0 flex-1">
+				<nav
+					aria-label="Breadcrumb"
+					className="mb-5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[var(--text-dim)]"
+				>
 					<Link
 						to="/"
-						className="hover:text-[var(--text-primary)] transition-colors"
+						className="transition-colors hover:text-[var(--text-primary)]"
 					>
 						{SITE_NAME}
 					</Link>
@@ -372,14 +370,15 @@ function DocumentView({
 						const crumb = all.slice(0, i + 1).join("/")
 						const isLast = i === all.length - 1
 						return (
-							<span key={crumb} className="flex items-center gap-2">
-								<span>/</span>
+							<span key={crumb} className="flex items-center gap-1.5">
+								<span aria-hidden>/</span>
 								<DocLink
 									to={crumb}
+									aria-current={isLast ? "page" : undefined}
 									className={
 										isLast
-											? "text-[var(--text-primary)] font-semibold font-sans"
-											: "hover:text-[var(--text-primary)] transition-colors font-sans"
+											? "font-semibold text-[var(--text-primary)]"
+											: "transition-colors hover:text-[var(--text-primary)]"
 									}
 								>
 									{i === 0 ? info.label : slugToTitle(part)}
@@ -389,29 +388,35 @@ function DocumentView({
 					})}
 				</nav>
 
-				<div className="bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl p-6 sm:p-7 mb-8 shadow-xs">
-					<div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-4">
-						<div className="flex-1 min-w-0">
-							<div className="flex items-center gap-2 mb-2 flex-wrap text-xs">
-								<span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-mono font-bold bg-[var(--bg-elevated)] border border-[var(--border-color)] text-[var(--text-primary)] uppercase">
-									<span>{info.icon}</span>
-									<span>{info.label}</span>
-								</span>
-								<span className="text-xs text-[var(--text-dim)]">·</span>
-								<span className="text-xs text-[var(--text-muted)] font-mono">
-									{doc.type}
-								</span>
-								<span className="text-xs text-[var(--text-dim)]">·</span>
-								<span className="text-xs text-[var(--text-muted)] font-mono flex items-center gap-1">
-									<Clock className="w-3 h-3" />
-									<span>{readingTime(doc.body)}</span>
-								</span>
-							</div>
+				{/*
+				 * The masthead is NOT a card. A bordered box around the title, on a
+				 * page whose body is prose, makes the title read as one more block
+				 * of content; the rule beneath it makes it read as the page's own
+				 * heading. The metadata row sits inside that rule, so provenance
+				 * belongs to the title rather than floating between sections.
+				 */}
+				<header className="mb-9 border-b border-[var(--border-color)] pb-5">
+					<div className="mb-3 flex flex-wrap items-center gap-1.5">
+						<Chip tone="accent">
+							<span aria-hidden>{info.icon}</span>
+							<span className="uppercase">{info.label}</span>
+						</Chip>
+						<span className="font-mono text-[11px] text-[var(--text-dim)]">
+							{doc.type}
+						</span>
+						<span aria-hidden className="text-[var(--text-dim)]">
+							·
+						</span>
+						<span className="flex items-center gap-1 font-mono text-[11px] text-[var(--text-muted)]">
+							<Clock className="h-3 w-3" />
+							<span>{readingTime(doc.body)}</span>
+						</span>
+					</div>
 
-							<h1 className="text-2xl sm:text-3xl font-extrabold text-[var(--text-primary)] tracking-tight leading-tight">
-								{doc.title}
-							</h1>
-						</div>
+					<div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+						<h1 className="min-w-0 flex-1 text-2xl font-bold leading-tight tracking-tight text-[var(--text-primary)] sm:text-3xl">
+							{doc.title}
+						</h1>
 
 						<DocActions
 							slug={doc.slug}
@@ -422,54 +427,55 @@ function DocumentView({
 						/>
 					</div>
 
-					<div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-muted)] pt-3.5 border-t border-[var(--border-color)]">
+					<div className="mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 font-mono text-[11px] text-[var(--text-muted)]">
 						{doc.author && (
-							<div className="flex items-center gap-1.5">
-								<div className="w-4 h-4 rounded bg-[var(--brand)] text-[var(--brand-fg)] flex items-center justify-center text-[10px] font-bold font-mono">
+							<span className="flex items-center gap-1.5">
+								<span className="flex h-4 w-4 items-center justify-center rounded-[var(--radius)] bg-[var(--brand)] font-mono text-[9px] font-bold text-[var(--brand-fg)]">
 									{doc.author.charAt(0).toUpperCase()}
-								</div>
-								<span className="text-[var(--text-secondary)] font-medium">
+								</span>
+								<span className="text-[var(--text-secondary)]">
 									{doc.author}
 								</span>
-								<span className="text-[var(--text-dim)]">·</span>
-							</div>
-						)}
-						<span className="flex items-center gap-1 font-mono text-[11px]">
-							<span>
-								Updated{" "}
-								{new Date(doc.updatedAt).toLocaleDateString(undefined, {
-									month: "short",
-									day: "numeric",
-									year: "numeric",
-								})}
+								<span aria-hidden className="text-[var(--text-dim)]">
+									·
+								</span>
 							</span>
+						)}
+						<span>
+							Updated{" "}
+							{new Date(doc.updatedAt).toLocaleDateString(undefined, {
+								month: "short",
+								day: "numeric",
+								year: "numeric",
+							})}
 						</span>
-
 						{doc.tags.length > 0 && (
 							<>
-								<span className="text-[var(--text-dim)]">·</span>
-								<div className="flex flex-wrap gap-1">
+								<span aria-hidden className="text-[var(--text-dim)]">
+									·
+								</span>
+								<span className="flex flex-wrap gap-1.5">
 									{doc.tags.map((t) => (
-										<span
-											key={t}
-											className="px-1.5 py-0.2 bg-[var(--bg-elevated)] border border-[var(--border-color)] rounded text-[var(--text-muted)] text-[10px] font-mono"
-										>
+										<span key={t} className="text-[var(--text-dim)]">
 											#{t}
 										</span>
 									))}
-								</div>
+								</span>
 							</>
 						)}
 					</div>
 
 					<CustomFieldBadges doc={{ ...doc }} />
-				</div>
+				</header>
 
-				<div className="xl:hidden mb-6 p-4 bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl shadow-xs">
+				{/* Below xl the outline sits above the body: there is no rail to put
+				    it in, and a reader on a phone benefits from seeing the shape of
+				    the page before scrolling into it. */}
+				<div className="mb-8 rounded-[var(--radius-lg)] border border-[var(--border-color)] bg-[var(--bg-surface)] p-4 xl:hidden">
 					<TOC source={doc.body} />
 				</div>
 
-				<div className="mb-14">
+				<div className="mb-16">
 					<Markdown source={doc.body} />
 				</div>
 
@@ -481,7 +487,7 @@ function DocumentView({
 				<RevisionList slug={fullSlug} canEdit={canEdit} />
 			</article>
 
-			<aside className="hidden xl:block w-64 shrink-0 sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto pl-6 border-l border-[var(--border-color)]">
+			<aside className="sticky top-20 hidden max-h-[calc(100vh-6rem)] w-56 shrink-0 overflow-y-auto border-l border-[var(--border-color)] pl-6 xl:block">
 				<TOC source={doc.body} />
 			</aside>
 		</div>
@@ -527,7 +533,7 @@ function DocOrFolder({ section, splat }: { section: string; splat?: string }) {
 	const { data: doc, isPending: docPending } = useDocumentQuery(fullSlug)
 	const { data: docs = [] } = useDocumentsQuery(section)
 
-	if (infoPending) return <Pending label="Locating document…" />
+	if (infoPending) return <Pending label="Locating page…" />
 
 	if (info?.classification === "none" || (!infoPending && !info)) {
 		return (
@@ -535,6 +541,7 @@ function DocOrFolder({ section, splat }: { section: string; splat?: string }) {
 				title="Not found"
 				description={`Nothing is published at /${fullSlug}.`}
 				icon={FileText}
+				action={{ label: "Browse all pages", href: "/docs" }}
 			/>
 		)
 	}
@@ -543,13 +550,14 @@ function DocOrFolder({ section, splat }: { section: string; splat?: string }) {
 		return <FolderIndex section={section} folderSlug={fullSlug} docs={docs} />
 	}
 
-	if (docPending) return <Pending label="Loading document…" />
+	if (docPending) return <Pending label="Loading page…" />
 	if (!doc) {
 		return (
 			<EmptyState
 				title="Not found"
 				description={`Nothing is published at /${fullSlug}.`}
 				icon={FileText}
+				action={{ label: "Browse all pages", href: "/docs" }}
 			/>
 		)
 	}
@@ -561,11 +569,14 @@ function DocOrFolder({ section, splat }: { section: string; splat?: string }) {
 function Pending({ label }: { label: string }) {
 	return (
 		<div
-			className="flex items-center justify-center gap-3 py-16 text-[var(--text-muted)] text-xs font-mono"
 			role="status"
 			aria-live="polite"
+			className="flex items-center justify-center gap-2.5 py-20 font-mono text-[11px] text-[var(--text-muted)]"
 		>
-			<div className="w-4 h-4 border-2 border-[var(--text-muted)] border-t-transparent rounded-full animate-spin" />
+			<span
+				aria-hidden
+				className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[var(--text-muted)] border-t-transparent"
+			/>
 			<span>{label}</span>
 		</div>
 	)

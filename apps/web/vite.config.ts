@@ -5,21 +5,20 @@ import { defineConfig } from "vite"
 import { noServerImports } from "./src/build/no-server-imports.ts"
 
 /**
- * Vite config for the SPA that is replacing apps/web's Next.js app.
+ * Vite config for the wiki SPA.
  *
- * THE NEXT APP STILL EXISTS. app/, next.config.ts and postcss.config.mjs are
- * untouched, and both builds still run: `build` is `vite build` (this SPA) and
- * `build:next` is `next build`. Their outputs do not collide — `dist/` vs
- * `.next/` — so `moon run web:build` runs both and the rollback path stays
- * live at the same time. See apps/web/moon.yml.
+ * apps/web is a Vite SPA served as static files from `dist/` (see
+ * apps/web/serve.mjs and infra/systemd/launchers/mcpedia-web.sh). Next is gone
+ * from this package: no app/ tree, no next.config, no next dependency.
  *
  * Tailwind v4 is wired the way v4 actually works under Vite — the
- * `@tailwindcss/vite` PLUGIN, not the PostCSS plugin the Next build uses. The
- * two are not interchangeable: `@tailwindcss/postcss` is a PostCSS pipeline
- * stage and Vite only runs PostCSS for files matching css.postcss, so carrying
- * postcss.config.mjs over would have compiled nothing. `@tailwindcss/vite` is a
+ * `@tailwindcss/vite` PLUGIN, not a PostCSS plugin. There is deliberately no
+ * postcss.config.mjs: `@tailwindcss/postcss` is a PostCSS pipeline stage, and
+ * Vite only runs PostCSS for files matching css.postcss, so a PostCSS config
+ * here would compile nothing while looking like it did. `@tailwindcss/vite` is a
  * real plugin that hooks `enforce: "pre"` transform on every .css request, so
- * src/styles.css is all it takes.
+ * src/styles.css is all it takes. The postcss plugin and its config file were
+ * removed once the Next build that needed them was.
  *
  * Plugin order matters only for the router plugin's codegen, which this app
  * does not use (the route tree is hand-written — see src/routes.tsx). Tailwind

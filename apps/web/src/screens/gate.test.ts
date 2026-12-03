@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { MeResponse } from "../lib/api-client"
+import type { MeResponse } from "../lib/api"
 import { DEFAULT_SECTION, sectionIdsFrom } from "../lib/sections"
 import { isAdmin, shouldRedirectToLogin } from "./gate"
 

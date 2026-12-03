@@ -64,8 +64,11 @@ import {
 	useLoaderData,
 	useSearch,
 } from "@tanstack/react-router"
-import { fetchMe, fetchSections } from "#/lib/api-client"
+import { AlertTriangle, BookOpen } from "lucide-react"
+import { Btn, LinkButton } from "#/components/ui"
+import { fetchMe, fetchSections } from "#/lib/api"
 import { sectionIdsFrom } from "#/lib/sections"
+import { SITE_NAME } from "#/lib/site"
 import { DashboardView, dashboardLoader } from "#/routes/dashboard"
 import { DocRoute } from "#/routes/document"
 import {
@@ -84,6 +87,67 @@ import LoginPage from "#/screens/login"
 
 const rootRoute = createRootRoute({
 	component: Shell,
+	/**
+	 * The router's own error screen, replaced.
+	 *
+	 * Without this, TanStack renders its built-in one: a bare heading and a
+	 * native "Show Error" button in the browser's default font, with no shell
+	 * around it. A reader who hits a failed loader — the API down, a 502 from the
+	 * proxy — sees what looks like a browser error page rather than the wiki,
+	 * and the one useful thing (the actual message) is hidden behind a disclosure.
+	 *
+	 * `reset` is offered only when the error is retryable, and it re-runs the
+	 * loader rather than reloading the tab, so a transient failure costs one
+	 * request instead of a full boot.
+	 */
+	errorComponent: ({ error, reset }) => (
+		/*
+		 * The shell is NOT rendered around this: a root-level error component
+		 * replaces the root component, which is Shell itself. So the chrome the
+		 * reader needs in order to leave the broken page — the site's name and a
+		 * way home — is repeated here rather than lost. That is why the markup
+		 * below has its own small header.
+		 */
+		<div className="flex min-h-dvh flex-col bg-[var(--bg-app)]">
+			<header className="border-b border-[var(--border-color)]">
+				<div className="mx-auto flex h-14 w-full max-w-7xl items-center px-4 sm:px-6">
+					<a href="/" className="flex items-center gap-2.5">
+						<span className="flex h-7 w-7 items-center justify-center rounded-[var(--radius)] bg-[var(--brand)] text-[var(--brand-fg)]">
+							<BookOpen className="h-4 w-4" />
+						</span>
+						<span className="text-sm font-semibold leading-none tracking-tight text-[var(--text-primary)]">
+							{SITE_NAME}
+						</span>
+					</a>
+				</div>
+			</header>
+
+			<div className="mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center gap-4 px-4 py-16 text-center">
+				<span
+					aria-hidden
+					className="flex h-10 w-10 items-center justify-center rounded-[var(--radius)] border border-[color-mix(in_oklab,var(--warn)_35%,transparent)] bg-[var(--warn-soft)] text-[var(--warn)]"
+				>
+					<AlertTriangle className="h-4 w-4" />
+				</span>
+				<div className="space-y-1.5">
+					<h1 className="text-base font-bold text-[var(--text-primary)]">
+						This page could not be loaded
+					</h1>
+					<p className="break-words font-mono text-[11px] leading-relaxed text-[var(--text-muted)]">
+						{error instanceof Error ? error.message : String(error)}
+					</p>
+				</div>
+				<div className="flex items-center gap-2">
+					<Btn variant="solid" size="sm" onClick={reset}>
+						Try again
+					</Btn>
+					<LinkButton href="/" variant="outline" size="sm">
+						Home
+					</LinkButton>
+				</div>
+			</div>
+		</div>
+	),
 })
 
 const indexRoute = createRoute({

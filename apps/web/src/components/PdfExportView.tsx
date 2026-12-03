@@ -6,10 +6,10 @@
  * "Save as PDF". That is the same mechanism the Next version used and it is the
  * thing the task requires to keep working, so it is preserved verbatim rather
  * than replaced with a PDF library. The reason it still works unchanged is that
- * the page loads app/globals.css (see src/styles.css), whose @media print
- * block is what actually strips the chrome and applies the page breaks.
+ * the page loads src/styles.css, whose @media print block (in theme.css) is what
+ * actually strips the chrome and applies the page breaks.
  *
- * The data now arrives over oRPC (documents.export) instead of an in-process
+ * The data arrives over oRPC (documents.export) instead of an in-process
  * @mcpedia/core call, but every piece of local logic is unchanged:
  *   - filter/sort run on the client via the same stateless helpers
  *   - the summary is used as-is; only `documents` is re-filtered locally
@@ -24,8 +24,22 @@
  * been deleted with the Next tree, so the link downloaded the SPA's HTML shell
  * under a .docx name and reported success. See lib/export-docx.ts for the probe
  * showing the docx package needs no Node API.
+ *
+ * ## WHY THE PAPER STAYS WHITE IN DARK MODE
+ *
+ * `.print-container` is hard-coded to white with slate text. It is not an
+ * oversight and it is not a token: this element is a preview of the sheet that
+ * comes out of the printer, and a dark-mode export that prints black pages is a
+ * defect. The toolbar around it follows the theme; the paper does not.
+ *
+ * ## WHY THE CHECKBOXES ARE NATIVE
+ *
+ * The TOC and page-break toggles are plain `<input type="checkbox">`. The
+ * alternative — `Switch` from @ui-sdk — announces itself as a switch, which
+ * means "takes effect immediately", while these two settings change what the
+ * NEXT print does. A checkbox is the honest control for a setting that is read
+ * when the export runs. They are styled to the theme instead.
  */
-
 import {
 	compileExportMarkdown,
 	type Document,
@@ -47,6 +61,7 @@ import {
 	Printer,
 } from "lucide-react"
 import { useMemo, useState } from "react"
+import { Btn, Chip, Eyebrow, LinkButton } from "#/components/ui"
 import { downloadBlob } from "../lib/download"
 import { downloadExportDocx } from "../lib/export-docx"
 import { exportFilename } from "../lib/export-filename"
@@ -100,19 +115,19 @@ export function printableExtraFields(
 	return out
 }
 
-/**
- * Turn a title into a safe download filename.
- *
- * MOVED to lib/export-filename.ts and re-exported above, because the document
- * toolbar's .docx export needs the same rule. The test that covers it lives in
- * PdfExportView.test.ts and imports it from this module, so the re-export is
- * what keeps that test pointing at the real implementation.
- */
-
 interface PdfExportViewProps {
 	exportData: ExportData
 	backHref: string
 }
+
+const SORT_OPTIONS: { value: ExportSortOption; label: string }[] = [
+	{ value: "category_points", label: "category, then points" },
+	{ value: "points_desc", label: "points, highest first" },
+	{ value: "difficulty", label: "difficulty, easy to hard" },
+	{ value: "title", label: "title, A–Z" },
+	{ value: "path", label: "directory path" },
+	{ value: "updated_at", label: "recently updated" },
+]
 
 export default function PdfExportView({
 	exportData,
@@ -139,7 +154,7 @@ export default function PdfExportView({
 	// `sections` table. It used to come from a hardcoded getSectionMeta() here,
 	// which could not reflect a rename — the browser has no access to the
 	// registry, which is why the label is part of the payload.
-	const sectionMeta = { label: summary.sectionLabel }
+	const sectionLabel = summary.sectionLabel
 
 	const allCategories = useMemo(() => {
 		const set = new Set<string>()
@@ -169,14 +184,25 @@ export default function PdfExportView({
 		window.print()
 	}
 
-	function handleCopyMarkdown() {
+	/**
+	 * Copy the compiled markdown.
+	 *
+	 * Awaited, unlike the original fire-and-forget call: on an insecure origin
+	 * `writeText` rejects, and a button that reports "Copied" for a copy that
+	 * never happened is a small lie the user discovers by pasting nothing.
+	 */
+	async function handleCopyMarkdown() {
 		const md = compileExportMarkdown({
 			summary,
 			documents: filteredAndSortedDocs,
 		})
-		navigator.clipboard.writeText(md)
-		setCopiedMd(true)
-		setTimeout(() => setCopiedMd(false), 2000)
+		try {
+			await navigator.clipboard.writeText(md)
+			setCopiedMd(true)
+			setTimeout(() => setCopiedMd(false), 2000)
+		} catch {
+			setCopiedMd(false)
+		}
 	}
 
 	function handleDownloadMarkdown() {
@@ -231,192 +257,171 @@ export default function PdfExportView({
 		}
 	}
 
+	const total = filteredAndSortedDocs.length
+
 	return (
 		<div className="pb-16 print:pb-0">
-			{/* Toolbar — screen only; globals.css hides .no-print when printing. */}
-			<aside className="no-print export-toolbar sticky top-16 z-30 mb-8 bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl p-4 sm:p-5 shadow-xs">
-				<div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-					<div className="flex items-center gap-3">
-						<a
-							href={backHref}
-							className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[var(--bg-elevated)] hover:bg-[var(--bg-elevated-hover)] border border-[var(--border-color)] rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors shadow-xs"
-						>
-							<ArrowLeft className="w-3.5 h-3.5" />
+			{/* Toolbar — screen only; theme.css hides .no-print when printing. */}
+			<aside className="no-print export-toolbar mb-8 space-y-3 rounded-[var(--radius-lg)] border border-[var(--border-color)] bg-[var(--bg-surface)] p-4 sm:p-5">
+				<div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+					<div className="flex items-start gap-3">
+						<LinkButton href={backHref} variant="outline" size="sm">
+							<ArrowLeft className="h-3.5 w-3.5" />
 							<span>Back</span>
-						</a>
-						<div>
-							<div className="flex items-center gap-2">
-								<span className="text-xs font-mono text-[var(--text-primary)] font-bold uppercase">
-									{sectionMeta.label}
-								</span>
-								<span className="text-xs text-[var(--text-dim)]">·</span>
-								<span className="text-xs text-[var(--text-muted)] font-mono">
-									{filteredAndSortedDocs.length} challenge
-									{filteredAndSortedDocs.length !== 1 ? "s" : ""}
-									{currentTotalPoints > 0 ? ` (${currentTotalPoints} pts)` : ""}
-								</span>
-							</div>
-							<h2 className="text-sm font-bold text-[var(--text-primary)] truncate max-w-md">
+						</LinkButton>
+
+						<div className="min-w-0">
+							<Eyebrow>{sectionLabel} · export</Eyebrow>
+							<h2 className="mt-1 truncate text-sm font-bold text-[var(--text-primary)]">
 								{summary.title}
 							</h2>
+							<p className="mt-1 font-mono text-[10px] text-[var(--text-dim)]">
+								{total} {total === 1 ? "page" : "pages"}
+								{currentTotalPoints > 0 && ` · ${currentTotalPoints} pts`}
+							</p>
 						</div>
 					</div>
 
-					<div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-						<button
-							onClick={handleCopyMarkdown}
-							type="button"
-							className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[var(--bg-elevated)] hover:bg-[var(--bg-elevated-hover)] border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-md transition-colors shadow-xs cursor-pointer"
-							title="Copy compiled markdown document"
+					<div className="flex flex-wrap items-center gap-1.5">
+						<Btn
+							variant="outline"
+							size="sm"
+							onClick={() => void handleCopyMarkdown()}
 						>
 							{copiedMd ? (
 								<>
-									<Check className="w-3.5 h-3.5 text-emerald-500" />
-									<span className="text-emerald-500 font-bold">Copied</span>
+									<Check className="h-3.5 w-3.5 text-[var(--ok)]" />
+									<span className="text-[var(--ok)]">Copied</span>
 								</>
 							) : (
 								<>
-									<Copy className="w-3.5 h-3.5" />
-									<span>Copy MD</span>
+									<Copy className="h-3.5 w-3.5" />
+									<span>Copy markdown</span>
 								</>
 							)}
-						</button>
+						</Btn>
 
-						<button
-							onClick={handleDownloadMarkdown}
-							type="button"
-							className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[var(--bg-elevated)] hover:bg-[var(--bg-elevated-hover)] border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-md transition-colors shadow-xs cursor-pointer"
-							title="Download compiled .md file"
-						>
-							<FileDown className="w-3.5 h-3.5" />
-							<span>Download .md</span>
-						</button>
+						<Btn variant="outline" size="sm" onClick={handleDownloadMarkdown}>
+							<FileDown className="h-3.5 w-3.5" />
+							<span>.md</span>
+						</Btn>
 
 						{/*
-						 .docx is built in the tab by lib/export-docx.ts and handed to the
-						 browser as a Blob. It used to be `disabled` with a title blaming
-						 the Next app's /api/export route — a route that no longer exists
-						 in this repo. The state is threaded through the button because the
-						 dynamic import plus the OpenXML build is not instant on a large
-						 export, and a slow click otherwise looks identical to a broken one.
-						*/}
-						<button
-							onClick={handleDownloadDocx}
-							type="button"
+						 * .docx is built in the tab by lib/export-docx.ts and handed to
+						 * the browser as a Blob. It used to be `disabled` with a title
+						 * blaming the Next app's /api/export route — a route that no
+						 * longer exists in this repo. The state is threaded through the
+						 * button because the dynamic import plus the OpenXML build is not
+						 * instant on a large export, and a slow click otherwise looks
+						 * identical to a broken one.
+						 */}
+						<Btn
+							variant="outline"
+							size="sm"
+							onClick={() => void handleDownloadDocx()}
 							disabled={docxState === "working"}
-							title="Download editable Microsoft Word (.docx) file"
-							className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[var(--bg-elevated)] hover:bg-[var(--bg-elevated-hover)] border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-md transition-colors shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-wait"
 						>
 							{docxState === "working" ? (
 								<>
-									<Loader2 className="w-3.5 h-3.5 animate-spin" />
+									<Loader2 className="h-3.5 w-3.5 animate-spin" />
 									<span>Building…</span>
 								</>
 							) : docxState === "error" ? (
 								<>
-									<FileText className="w-3.5 h-3.5 text-rose-500" />
-									<span className="text-rose-500 font-bold">Failed</span>
+									<FileText className="h-3.5 w-3.5 text-[var(--danger)]" />
+									<span className="text-[var(--danger)]">Failed</span>
 								</>
 							) : (
 								<>
-									<FileText className="w-3.5 h-3.5" />
-									<span>Download .docx</span>
+									<FileText className="h-3.5 w-3.5" />
+									<span>.docx</span>
 								</>
 							)}
-						</button>
+						</Btn>
 
-						<button
-							onClick={handlePrint}
-							type="button"
-							className="inline-flex items-center gap-2 px-3.5 py-1.5 text-xs font-bold bg-[var(--brand)] hover:opacity-90 text-[var(--brand-fg)] rounded-md shadow-xs transition-all cursor-pointer"
-							title="Open browser print dialog to save as PDF"
-						>
-							<Printer className="w-4 h-4" />
+						<Btn variant="solid" size="sm" onClick={handlePrint}>
+							<Printer className="h-3.5 w-3.5" />
 							<span>Print / Save PDF</span>
-						</button>
+						</Btn>
 					</div>
 				</div>
 
-				{/* Options & filters */}
-				<div className="mt-3.5 pt-3 border-t border-[var(--border-color)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-					<div className="flex items-center gap-2">
-						<span className="text-[var(--text-muted)] font-mono text-[10px] uppercase">
-							Sort:
+				{/* ----------------------------------------------- options */}
+				<div className="flex flex-col justify-between gap-3 border-t border-[var(--border-color)] pt-3 sm:flex-row sm:items-center">
+					<label className="flex items-center gap-2">
+						<span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-dim)]">
+							sort
 						</span>
 						<select
 							value={sortBy}
 							onChange={(e) => setSortBy(e.target.value as ExportSortOption)}
-							className="bg-[var(--bg-elevated)] border border-[var(--border-color)] rounded px-2.5 py-1 text-xs text-[var(--text-primary)] focus:outline-none"
+							className="cursor-pointer rounded-[var(--radius)] border border-[var(--border-color)] bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
 						>
-							<option value="category_points">
-								Category & Points (Standard)
-							</option>
-							<option value="points_desc">Points (Highest First)</option>
-							<option value="difficulty">Difficulty (Easy to Hard)</option>
-							<option value="title">Challenge Title (A-Z)</option>
-							<option value="path">Directory / Chapter Path</option>
-							<option value="updated_at">Recently Updated</option>
+							{SORT_OPTIONS.map((option) => (
+								<option key={option.value} value={option.value}>
+									{option.label}
+								</option>
+							))}
 						</select>
-					</div>
+					</label>
 
-					<div className="flex items-center gap-3 flex-wrap text-[var(--text-secondary)]">
+					<div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-secondary)]">
 						{cleanDocs.length > 1 && (
-							<label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+							<label className="flex cursor-pointer select-none items-center gap-1.5">
 								<input
 									type="checkbox"
 									checked={showTOC}
 									onChange={(e) => setShowTOC(e.target.checked)}
-									className="rounded border-[var(--border-color)]"
+									className="h-3 w-3 cursor-pointer accent-[var(--accent)]"
 								/>
-								<span>Table of Contents</span>
+								<span>Contents page</span>
 							</label>
 						)}
 
-						<label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+						<label className="flex cursor-pointer select-none items-center gap-1.5">
 							<input
 								type="checkbox"
 								checked={pageBreaks}
 								onChange={(e) => setPageBreaks(e.target.checked)}
-								className="rounded border-[var(--border-color)]"
+								className="h-3 w-3 cursor-pointer accent-[var(--accent)]"
 							/>
-							<span>Page Break per Challenge</span>
+							<span>Page break per page</span>
 						</label>
 					</div>
 				</div>
 
+				{/* ------------------------------------------------ filter */}
 				{allCategories.length > 1 && (
-					<div className="mt-3 pt-3 border-t border-[var(--border-color)] flex items-center gap-1.5 flex-wrap text-xs">
-						<span className="text-[var(--text-muted)] font-mono text-[10px] uppercase mr-1">
-							Filter:
+					<div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-color)] pt-3">
+						<span className="mr-1 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-dim)]">
+							filter
 						</span>
 						<button
-							onClick={() => setSelectedCategory("all")}
 							type="button"
-							className={`px-2.5 py-0.5 rounded text-xs font-mono transition-all cursor-pointer ${
-								selectedCategory === "all"
-									? "bg-[var(--brand)] text-[var(--brand-fg)] font-bold"
-									: "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border-color)]"
-							}`}
+							onClick={() => setSelectedCategory("all")}
+							className="cursor-pointer"
 						>
-							All ({cleanDocs.length})
+							<Chip tone={selectedCategory === "all" ? "accent" : "neutral"}>
+								all ({cleanDocs.length})
+							</Chip>
 						</button>
 						{allCategories.map((cat) => {
 							const count = cleanDocs.filter(
 								(d) =>
 									extractDocCategory(d).toLowerCase() === cat.toLowerCase(),
 							).length
+							const active =
+								selectedCategory.toLowerCase() === cat.toLowerCase()
 							return (
 								<button
 									key={cat}
-									onClick={() => setSelectedCategory(cat)}
 									type="button"
-									className={`px-2.5 py-0.5 rounded text-xs font-mono transition-all cursor-pointer ${
-										selectedCategory.toLowerCase() === cat.toLowerCase()
-											? "bg-[var(--brand)] text-[var(--brand-fg)] font-bold"
-											: "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border-color)]"
-									}`}
+									onClick={() => setSelectedCategory(cat)}
+									className="cursor-pointer"
 								>
-									{cat} ({count})
+									<Chip tone={active ? "accent" : "neutral"}>
+										{cat} ({count})
+									</Chip>
 								</button>
 							)
 						})}
@@ -424,15 +429,22 @@ export default function PdfExportView({
 				)}
 			</aside>
 
-			<main className="print-container bg-white text-slate-900 max-w-4xl mx-auto px-4 sm:px-8 py-6 print:p-0 print:m-0 print:max-w-none rounded-xl border border-[var(--border-color)] print:border-none shadow-xs print:shadow-none">
-				<header className="doc-header mb-8 pb-4 print:mb-2.5 print:pb-1.5 border-b border-slate-300">
-					<h1 className="text-3xl sm:text-4xl print:text-lg font-extrabold text-slate-950 tracking-tight mb-2 print:mb-0.5">
+			{/*
+			 * The sheet. `print-container` is the class the print stylesheet keys
+			 * on; the white-on-slate palette is deliberate here and does not
+			 * follow the theme, because this element previews the paper.
+			 */}
+			<main className="print-container mx-auto max-w-4xl rounded-[var(--radius-lg)] border border-[var(--border-color)] bg-white px-4 py-6 text-slate-900 sm:px-8 print:m-0 print:max-w-none print:rounded-none print:border-none print:p-0">
+				<header className="doc-header mb-8 border-b border-slate-300 pb-4 print:mb-2.5 print:pb-1.5">
+					<h1 className="mb-2 text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl print:mb-0.5 print:text-lg">
 						{summary.title}
 					</h1>
-					<div className="text-xs print:text-[7.5pt] text-slate-500 font-mono flex flex-wrap items-center gap-x-2 gap-y-1 print:gap-x-1.5 print:gap-y-0.5">
-						<span>{filteredAndSortedDocs.length} Challenges</span>
+					<div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-slate-500 print:gap-x-1.5 print:gap-y-0.5 print:text-[7.5pt]">
+						<span>
+							{total} {total === 1 ? "page" : "pages"}
+						</span>
 						{currentTotalPoints > 0 && (
-							<span>· {currentTotalPoints.toLocaleString()} Total Points</span>
+							<span>· {currentTotalPoints.toLocaleString()} points</span>
 						)}
 						<span>
 							·{" "}
@@ -443,13 +455,13 @@ export default function PdfExportView({
 					</div>
 				</header>
 
-				{showTOC && filteredAndSortedDocs.length > 1 && (
-					<section className="toc-section mb-10 pb-6 print:mb-2.5 print:pb-1.5 border-b border-slate-200 print:border-slate-300">
-						<h2 className="text-xs print:text-[8pt] font-bold uppercase font-mono text-slate-700 mb-3 print:mb-1 tracking-wider flex items-center gap-1.5">
-							<BookOpen className="w-3.5 h-3.5 print:w-3 print:h-3" />
-							<span>Table of Contents</span>
+				{showTOC && total > 1 && (
+					<section className="toc-section mb-10 border-b border-slate-200 pb-6 print:mb-2.5 print:border-slate-300 print:pb-1.5">
+						<h2 className="mb-3 flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-wider text-slate-700 print:mb-1 print:text-[8pt]">
+							<BookOpen className="h-3.5 w-3.5 print:h-3 print:w-3" />
+							<span>Contents</span>
 						</h2>
-						<ol className="list-decimal list-inside space-y-1.5 print:space-y-0.5 text-xs print:text-[7.5pt] text-slate-800">
+						<ol className="list-inside list-decimal space-y-1.5 text-xs text-slate-800 print:space-y-0.5 print:text-[7.5pt]">
 							{filteredAndSortedDocs.map((doc, idx) => {
 								const cat = extractDocCategory(doc)
 								const pts = extractDocPoints(doc)
@@ -457,11 +469,11 @@ export default function PdfExportView({
 									<li key={doc.slug} className="print:leading-tight">
 										<a
 											href={`#ch-${idx + 1}`}
-											className="hover:underline font-medium text-slate-900"
+											className="font-medium text-slate-900 hover:underline"
 										>
 											{doc.title}
 										</a>
-										<span className="text-slate-500 font-mono ml-2 print:ml-1">
+										<span className="ml-2 font-mono text-slate-500 print:ml-1">
 											[{cat}
 											{pts > 0 ? ` · ${pts} pts` : ""}]
 										</span>
@@ -486,13 +498,13 @@ export default function PdfExportView({
 								id={`ch-${chNum}`}
 								className={`challenge-entry ${
 									pageBreaks && idx > 0 ? "page-break-before" : ""
-								} pt-6 first:pt-0 print:pt-2.5 print:pb-2 print:border-b print:border-slate-200 print:last:border-none`}
+								} pt-6 first:pt-0 print:border-b print:border-slate-200 print:pb-2 print:pt-2.5 print:last:border-none`}
 							>
-								<div className="challenge-header mb-4 pb-2 print:mb-1.5 print:pb-1 border-b border-slate-200 print:border-slate-300">
-									<h2 className="text-2xl print:text-[11pt] font-bold text-slate-950 tracking-tight leading-tight mb-1.5 print:mb-0.5">
+								<div className="challenge-header mb-4 border-b border-slate-200 pb-2 print:mb-1.5 print:border-slate-300 print:pb-1">
+									<h2 className="mb-1.5 text-2xl font-bold leading-tight tracking-tight text-slate-950 print:mb-0.5 print:text-[11pt]">
 										{chNum}. {doc.title}
 									</h2>
-									<div className="text-xs print:text-[7.5pt] font-mono text-slate-600 flex flex-wrap items-center gap-x-3 print:gap-x-2 gap-y-1 print:gap-y-0.5">
+									<div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-slate-600 print:gap-x-2 print:gap-y-0.5 print:text-[7.5pt]">
 										<span>
 											<strong>Category:</strong> {cat}
 										</span>
@@ -514,11 +526,11 @@ export default function PdfExportView({
 									</div>
 								</div>
 
-								<div className="prose prose-slate max-w-none text-slate-900 mb-8 print:mb-1">
+								<div className="prose prose-slate mb-8 max-w-none text-slate-900 print:mb-1">
 									<Markdown source={doc.body} />
 								</div>
 
-								<hr className="print:hidden border-slate-200 my-8" />
+								<hr className="my-8 border-slate-200 print:hidden" />
 							</article>
 						)
 					})}

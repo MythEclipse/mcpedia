@@ -12,9 +12,10 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider } from "@tanstack/react-router"
+import { OverlayHost } from "@ui-sdk/react/overlays"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
-import { RPCError } from "#/lib/errors"
+import { isRetryable } from "#/lib/errors"
 import { createAppRouter } from "#/routes"
 import "./styles.css"
 
@@ -38,18 +39,21 @@ if (!container) {
  *    is reading because they alt-tabbed is the kind of thing that makes a page
  *    feel haunted.
  *  - retry once, and only for failures that could plausibly succeed on a
- *    second attempt (see RPCError.retryable). A 404 on a document should not be
+ *    second attempt (see isRetryable). A 404 on a document should not be
  *    retried; a dropped connection should be.
+ *
+ *    This used to read `error instanceof RPCError && !error.retryable`, where
+ *    RPCError was a class nothing constructed — the transport throws
+ *    OrpcCallError and OrpcTransportError — so the guard never fired and every
+ *    failure, 404s included, was retried. The predicate is now a function over
+ *    the types that are actually thrown.
  */
 const queryClient = new QueryClient({
 	defaultOptions: {
 		queries: {
 			staleTime: 30_000,
 			refetchOnWindowFocus: false,
-			retry: (failureCount, error) => {
-				if (error instanceof RPCError && !error.retryable) return false
-				return failureCount < 1
-			},
+			retry: (failureCount, error) => isRetryable(error) && failureCount < 1,
 		},
 	},
 })
@@ -58,6 +62,14 @@ createRoot(container).render(
 	<StrictMode>
 		<QueryClientProvider client={queryClient}>
 			<RouterProvider router={createAppRouter()} />
+			{/*
+			 * Mounted once, at the root, because @ui-sdk renders popups into the
+			 * browser's top layer rather than into a portal owned by the calling
+			 * component — so the host only has to exist somewhere in the tree, and
+			 * `toast()` can then be called from any event handler including ones
+			 * outside React's render path.
+			 */}
+			<OverlayHost />
 		</QueryClientProvider>
 	</StrictMode>,
 )

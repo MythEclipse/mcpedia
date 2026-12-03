@@ -1,5 +1,23 @@
-import { Link } from "@tanstack/react-router"
-import { AlertCircle, Inbox } from "lucide-react"
+/**
+ * The "nothing here" and "that failed" panels.
+ *
+ * ## WHY THE EMPTY STATE HAS A DASHED BORDER
+ *
+ * An empty result rendered as a bare sentence in whitespace is indistinguishable
+ * from a component that failed to render. The dashed hairline says "this is a
+ * placeholder" without a shadow or a coloured box, which is the same vocabulary
+ * the rest of the tree uses for structure.
+ *
+ * ## WHY `icon` IS A COMPONENT, NOT A NODE
+ *
+ * Call sites pass `icon={Folder}` — a lucide component. Taking the component
+ * rather than a rendered element is what lets this file own the size and colour
+ * of the glyph, so an empty state never renders a 40px icon because a caller
+ * passed `className="w-10 h-10"`.
+ */
+import type { LucideIcon } from "lucide-react"
+import { AlertTriangle, Inbox } from "lucide-react"
+import { Btn } from "#/components/ui"
 
 export function EmptyState({
 	title = "No results",
@@ -9,32 +27,43 @@ export function EmptyState({
 }: {
 	title?: string
 	description?: string
-	icon?: typeof Inbox
+	icon?: LucideIcon
 	action?: { label: string; href: string }
 }) {
 	return (
-		<div className="text-center py-12 bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl shadow-xs space-y-3">
-			<div className="w-10 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-color)] flex items-center justify-center mx-auto text-[var(--text-muted)]">
-				<Icon className="w-5 h-5" />
+		<div className="flex flex-col items-center justify-center gap-3 rounded-[var(--radius-lg)] border border-dashed border-[var(--border-color)] bg-[var(--bg-surface)] px-6 py-14 text-center">
+			<div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius)] border border-[var(--border-color)] bg-[var(--bg-elevated)] text-[var(--text-dim)]">
+				<Icon className="h-4 w-4" />
 			</div>
-			<h3 className="text-sm font-bold text-[var(--text-primary)]">{title}</h3>
-			{description && (
-				<p className="text-xs text-[var(--text-muted)] max-w-sm mx-auto leading-relaxed">
-					{description}
+			<div className="space-y-1">
+				<p className="text-sm font-semibold text-[var(--text-primary)]">
+					{title}
 				</p>
-			)}
+				{description && (
+					<p className="mx-auto max-w-sm text-xs leading-relaxed text-[var(--text-muted)]">
+						{description}
+					</p>
+				)}
+			</div>
 			{action && (
-				<Link
-					to={action.href}
-					className="inline-flex items-center gap-1.5 text-xs bg-[var(--brand)] text-[var(--brand-fg)] px-3 py-1.5 rounded-md font-semibold mt-2"
-				>
-					{action.label}
-				</Link>
+				<a href={action.href} className="mt-1">
+					<Btn variant="outline" size="sm">
+						{action.label}
+					</Btn>
+				</a>
 			)}
 		</div>
 	)
 }
 
+/**
+ * The failure panel.
+ *
+ * Amber, not red: a failed read is usually a transient transport problem, and
+ * red is reserved for the destructive confirmations (delete, restore). The
+ * message is shown verbatim rather than replaced with a generic sentence,
+ * because the API's own words are the only thing that says WHAT failed.
+ */
 export function ErrorState({
 	message,
 	onRetry,
@@ -43,24 +72,25 @@ export function ErrorState({
 	onRetry?: () => void
 }) {
 	return (
-		<div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2.5">
-			<AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-			<div className="flex-1 min-w-0">
-				<div className="font-semibold">Something went wrong</div>
+		<div
+			role="alert"
+			className="flex items-start gap-2.5 rounded-[var(--radius-lg)] border border-[color-mix(in_oklab,var(--warn)_35%,transparent)] bg-[var(--warn-soft)] p-3.5"
+		>
+			<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warn)]" />
+			<div className="min-w-0 flex-1">
+				<p className="text-xs font-semibold text-[var(--text-primary)]">
+					Something went wrong
+				</p>
 				{message && (
-					<div className="text-[11px] opacity-80 mt-1 break-words">
+					<p className="mt-1 break-words font-mono text-[11px] leading-relaxed text-[var(--text-muted)]">
 						{message}
-					</div>
+					</p>
 				)}
 			</div>
 			{onRetry && (
-				<button
-					onClick={onRetry}
-					type="button"
-					className="shrink-0 px-2.5 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-color)] text-[var(--text-primary)] font-semibold hover:bg-[var(--bg-elevated)]"
-				>
+				<Btn variant="outline" size="sm" onClick={onRetry} className="shrink-0">
 					Retry
-				</button>
+				</Btn>
 			)}
 		</div>
 	)

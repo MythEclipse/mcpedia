@@ -1,5 +1,5 @@
 /**
- * The search page (`/search?q=...&mode=...`).
+ * The search console (`/search?q=...&mode=...`).
  *
  * Ported from app/search/page.tsx. Two Next-specific things are gone:
  *
@@ -12,14 +12,27 @@
  *  - `Suspense` existed because `useSearchParams` opts a Next page into
  *    client-side rendering. TanStack loaders and hooks read the location
  *    synchronously, so there is nothing to suspend on.
+ *
+ * ## WHY THE MODE SWITCH IS A `SegmentedControl`
+ *
+ * Three mutually exclusive options, one tab stop, arrow keys between them, and
+ * the selection announced as a radio group — that is the widget's whole contract
+ * and it is exactly what a match-mode switch is. The previous version rendered
+ * three `<button>`s in a row, which gives three tab stops and no grouping, so a
+ * keyboard user had to tab through each option to learn what the current one was.
  */
-
 import { useNavigate, useSearch } from "@tanstack/react-router"
+import {
+	SegmentedControl,
+	SegmentedControlIndicator,
+	SegmentedControlItem,
+} from "@ui-sdk/react/segmented-control"
 import { SearchX } from "lucide-react"
 import { useEffect, useState } from "react"
 import { DocLink } from "#/components/DocLink"
 import { EmptyState, ErrorState } from "#/components/EmptyState"
 import SearchBar from "#/components/SearchBar"
+import { Chip, Eyebrow } from "#/components/ui"
 import { useDebounced, useSearchQuery, useSectionsQuery } from "#/lib/queries"
 import type { SearchMode } from "#/lib/shape"
 import { parseSearchMode, SEARCH_MODES, sectionsOrDefaults } from "#/lib/shape"
@@ -116,48 +129,63 @@ export function SearchPage() {
 
 	return (
 		<div className="max-w-4xl space-y-8">
-			<div>
-				<h1 className="text-3xl font-extrabold text-[var(--text-primary)] tracking-tight mb-2">
+			<header>
+				<h1 className="mb-2 text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
 					Search
 				</h1>
-				<p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
+				<p className="max-w-2xl text-xs leading-relaxed text-[var(--text-muted)] sm:text-sm">
 					Search every page in the wiki. Keyword matching finds the exact words;
 					semantic search finds the same idea in different ones.
 				</p>
-			</div>
+			</header>
 
-			<div className="bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl p-4 sm:p-5 shadow-xs space-y-4">
+			{/* --------------------------------------------------- the console */}
+			<div className="space-y-4">
 				<SearchBar
 					value={query}
 					onChange={setQuery}
-					placeholder="Search by keywords, challenge names, tools, concepts..."
+					placeholder="Search by keywords, challenge names, tools, concepts…"
 					autoFocus
 					onClear={() => setQuery("")}
 				/>
 
-				<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2.5 border-t border-[var(--border-color)] text-xs">
-					<div className="flex items-center gap-1.5 flex-wrap">
-						<span className="text-[var(--text-dim)] font-mono uppercase text-[10px] mr-1">
-							Match:
-						</span>
-						{SEARCH_MODES.map((m) => (
-							<button
-								key={m.id}
-								type="button"
-								onClick={() => handleModeChange(m.id)}
-								title={m.desc}
-								className={`px-3 py-1 rounded-md border text-xs font-medium transition-all cursor-pointer ${mode === m.id ? "bg-[var(--brand)] border-[var(--brand)] text-[var(--brand-fg)] font-semibold shadow-xs" : "bg-[var(--bg-elevated)] border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"}`}
-							>
-								{m.label}
-							</button>
-						))}
+				<div className="flex flex-col justify-between gap-3 border-t border-[var(--border-color)] pt-3 sm:flex-row sm:items-center">
+					<div className="flex items-center gap-2">
+						<Eyebrow as="div" className="text-[var(--text-dim)]">
+							Match
+						</Eyebrow>
+						<SegmentedControl
+							value={mode}
+							onValueChange={(value) => {
+								if (value) handleModeChange(value as SearchMode)
+							}}
+							className="flex gap-px rounded-[var(--radius)] border border-[var(--border-color)] bg-[var(--bg-elevated)] p-px"
+						>
+							<SegmentedControlIndicator className="rounded-[var(--radius)] bg-[var(--bg-surface)] shadow-[0_0_0_1px_var(--border-strong)]" />
+							{SEARCH_MODES.map((m) => (
+								<SegmentedControlItem
+									key={m.id}
+									value={m.id}
+									title={m.desc}
+									className="cursor-pointer rounded-[var(--radius)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] data-[checked]:font-semibold data-[checked]:text-[var(--text-primary)]"
+								>
+									{m.label}
+								</SegmentedControlItem>
+							))}
+						</SegmentedControl>
 					</div>
 
-					<div className="flex items-center gap-1 flex-wrap">
+					<div className="flex flex-wrap items-center gap-1">
 						<button
 							type="button"
+							aria-pressed={selectedSection === "all"}
 							onClick={() => setSelectedSection("all")}
-							className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${selectedSection === "all" ? "bg-[var(--bg-elevated-hover)] text-[var(--text-primary)] font-semibold" : "text-[var(--text-dim)] hover:text-[var(--text-muted)]"}`}
+							className={[
+								"cursor-pointer rounded-[var(--radius)] px-2 py-1 font-mono text-[11px] transition-colors",
+								selectedSection === "all"
+									? "bg-[var(--bg-elevated)] font-semibold text-[var(--text-primary)] shadow-[inset_0_-2px_0_var(--accent)]"
+									: "text-[var(--text-dim)] hover:text-[var(--text-primary)]",
+							].join(" ")}
 						>
 							All
 						</button>
@@ -165,8 +193,14 @@ export function SearchPage() {
 							<button
 								key={s.id}
 								type="button"
+								aria-pressed={selectedSection === s.id}
 								onClick={() => setSelectedSection(s.id)}
-								className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${selectedSection === s.id ? "bg-[var(--bg-elevated-hover)] text-[var(--text-primary)] font-semibold" : "text-[var(--text-dim)] hover:text-[var(--text-muted)]"}`}
+								className={[
+									"cursor-pointer rounded-[var(--radius)] px-2 py-1 font-mono text-[11px] transition-colors",
+									selectedSection === s.id
+										? "bg-[var(--bg-elevated)] font-semibold text-[var(--text-primary)] shadow-[inset_0_-2px_0_var(--accent)]"
+										: "text-[var(--text-dim)] hover:text-[var(--text-primary)]",
+								].join(" ")}
 							>
 								{s.label}
 							</button>
@@ -184,35 +218,38 @@ export function SearchPage() {
 
 			{loading && (
 				<div
-					className="flex items-center justify-center gap-3 py-10 text-[var(--text-muted)] text-xs font-mono"
 					role="status"
 					aria-live="polite"
+					className="flex items-center justify-center gap-2.5 py-12 font-mono text-[11px] text-[var(--text-muted)]"
 				>
-					<div className="w-4 h-4 border-2 border-[var(--text-muted)] border-t-transparent rounded-full animate-spin" />
+					<span
+						aria-hidden
+						className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[var(--text-muted)] border-t-transparent"
+					/>
 					<span>Searching…</span>
 				</div>
 			)}
 
 			{!loading && query.trim() && filteredHits.length === 0 && !isError && (
 				<EmptyState
-					title="No matching documents found"
+					title="No matching pages"
 					description="Try a different match mode above, or different words."
 					icon={SearchX}
 				/>
 			)}
 
 			{!loading && !query.trim() && (
-				<div className="p-6 text-center bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl space-y-3 shadow-xs">
-					<p className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+				<div className="rounded-[var(--radius-lg)] border border-dashed border-[var(--border-color)] bg-[var(--bg-surface)] px-6 py-8 text-center">
+					<p className="mb-3 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-dim)]">
 						Try searching for
 					</p>
-					<div className="flex justify-center flex-wrap gap-2 text-xs">
+					<div className="flex flex-wrap justify-center gap-1.5">
 						{SUGGESTIONS.map((term) => (
 							<button
 								key={term}
 								type="button"
 								onClick={() => setQuery(term)}
-								className="px-3 py-1 bg-[var(--bg-elevated)] hover:bg-[var(--bg-elevated-hover)] border border-[var(--border-color)] hover:border-[var(--text-muted)] rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-all font-mono text-xs cursor-pointer"
+								className="cursor-pointer rounded-[var(--radius-pill)] border border-[var(--border-color)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
 							>
 								{term}
 							</button>
@@ -222,55 +259,59 @@ export function SearchPage() {
 			)}
 
 			{!loading && filteredHits.length > 0 && (
-				<div className="space-y-3 animate-fade-in">
+				<div className="space-y-3">
 					<div
-						className="flex items-center justify-between text-xs text-[var(--text-dim)] font-mono"
+						className="flex items-center justify-between font-mono text-[11px] text-[var(--text-dim)]"
 						aria-live="polite"
 					>
 						<span>
-							Found {filteredHits.length} result
+							{filteredHits.length} result
 							{filteredHits.length !== 1 ? "s" : ""}
 						</span>
 						<span>
-							Ranked by {SEARCH_MODES.find((m) => m.id === mode)?.label ?? mode}
+							ranked by {SEARCH_MODES.find((m) => m.id === mode)?.label ?? mode}
 						</span>
 					</div>
-					<div className="space-y-2.5">
+
+					<ul className="border-t border-[var(--border-color)]">
 						{filteredHits.map((r) => (
-							<DocLink
-								key={r.slug}
-								to={r.slug}
-								className="group block bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-color)] hover:border-[var(--text-muted)] rounded-xl p-4.5 transition-all shadow-xs"
-							>
-								<div className="flex items-center justify-between gap-3 mb-2">
-									<div className="flex items-center gap-2">
-										<span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[var(--bg-elevated)] border border-[var(--border-color)] text-[var(--text-muted)] uppercase font-semibold">
-											{r.section}
-										</span>
-										<span className="text-xs text-[var(--text-dim)] font-mono truncate">
-											/{r.slug}
+							<li key={r.slug}>
+								<DocLink
+									to={r.slug}
+									className="group block border-b border-[var(--border-color)] py-3.5 transition-colors hover:bg-[var(--bg-surface)]"
+								>
+									<div className="mb-1.5 flex items-center justify-between gap-3">
+										<div className="flex min-w-0 items-center gap-2">
+											<Chip tone="neutral">
+												<span className="uppercase">{r.section}</span>
+											</Chip>
+											<span className="truncate font-mono text-[11px] text-[var(--text-dim)]">
+												/{r.slug}
+											</span>
+										</div>
+										<span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--text-dim)]">
+											{r.score.toFixed(3)}
 										</span>
 									</div>
-									<span className="text-xs font-mono text-[var(--text-dim)] bg-[var(--bg-elevated)] px-2 py-0.5 rounded">
-										{r.score.toFixed(3)}
-									</span>
-								</div>
-								<h2 className="text-sm font-semibold text-[var(--text-primary)] group-hover:underline mb-1.5">
-									{r.title}
-								</h2>
-								{r.snippet && (
-									<p
-										className="text-xs text-[var(--text-muted)] leading-relaxed line-clamp-2 [&>mark]:bg-[var(--bg-elevated-hover)] [&>mark]:text-[var(--text-primary)] [&>mark]:font-semibold"
-										// Snippet arrives pre-sanitised by Postgres ts_headline
-										// (keyword/hybrid) or as a plain chunk substring
-										// (semantic); <mark> is the point of rendering it.
-										// biome-ignore lint/security/noDangerouslySetInnerHtml: value escaped by sanitizeSnippet in normalizeSearchHits; only <mark> survives
-										dangerouslySetInnerHTML={{ __html: r.snippet }}
-									/>
-								)}
-							</DocLink>
+
+									<h2 className="mb-1 text-sm font-semibold text-[var(--text-primary)] group-hover:underline">
+										{r.title}
+									</h2>
+
+									{r.snippet && (
+										<p
+											className="line-clamp-2 text-xs leading-relaxed text-[var(--text-muted)] [&>mark]:bg-transparent [&>mark]:font-semibold [&>mark]:text-[var(--accent)]"
+											// Snippet arrives pre-sanitised by Postgres ts_headline
+											// (keyword/hybrid) or as a plain chunk substring
+											// (semantic); <mark> is the point of rendering it.
+											// biome-ignore lint/security/noDangerouslySetInnerHtml: value escaped by sanitizeSnippet in normalizeSearchHits; only <mark> survives
+											dangerouslySetInnerHTML={{ __html: r.snippet }}
+										/>
+									)}
+								</DocLink>
+							</li>
 						))}
-					</div>
+					</ul>
 				</div>
 			)}
 		</div>

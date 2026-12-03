@@ -125,8 +125,10 @@ describe("route rendering", () => {
 		// The document's own body is on the page...
 		expect(html).toContain("wraith binary walks its own import table")
 		// ...and the section index is NOT, which is only true if DocRoute
-		// rendered in place of SectionPage.
-		expect(html).not.toContain("Folder &amp; Chapter Structure")
+		// rendered in place of SectionPage. "All pages in" is the section
+		// index's own list heading; no other route renders that string, so its
+		// absence here is evidence rather than a vacuous pass.
+		expect(html).not.toContain("All pages in")
 	})
 
 	it("still renders the SECTION INDEX at a one-segment URL", async () => {
@@ -134,7 +136,11 @@ describe("route rendering", () => {
 		// section page moved to a child route and must remain reachable.
 		const html = await renderUrl(`/${SECTION}`)
 
-		expect(html).toContain("Folder &amp; Chapter Structure")
+		// Both blocks the section page owns: the folder tree and the list of
+		// every page. Asserting on one of them would pass if the other half of
+		// the page silently disappeared.
+		expect(html).toContain("Folder structure")
+		expect(html).toContain("All pages in Writeups")
 	})
 
 	it("builds folder breadcrumbs without doubling the section", async () => {

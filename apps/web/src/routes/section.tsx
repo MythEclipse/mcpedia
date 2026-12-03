@@ -1,14 +1,33 @@
 /**
  * The section index (`/:section`).
  *
- * Ported from app/[section]/page.tsx. The Next page ran `listDocuments()` and
- * `getSectionMeta()` in-process; both now arrive over oRPC (documents.list) or
- * from the static registry (sectionMeta). The folder tree comes from the shared
- * builder in #/lib/shape rather than the page's own copy.
+ * ## THE SHAPE
+ *
+ * A breadcrumb, a masthead naming the section and its size, the folder tree, and
+ * then every page in the section ordered by recency. The tree answers "how is
+ * this organised"; the list answers "what is in it". They are the same documents
+ * and both are worth having — the tree for a reader who knows what they want,
+ * the list for one who does not.
+ *
+ * ## WHY THE FOLDER TREE IS NOT A `Tree` FROM @ui-sdk
+ *
+ * Every row is a link. `Tree` is a selection widget — it moves a highlight with
+ * the arrow keys and reports a selected value — which is the wrong contract for
+ * a list where each row is a destination and middle-click should open a tab. The
+ * nesting is drawn with an indented hairline spine, which is the same depth cue
+ * the sidebar uses.
+ *
+ * ## WHY THE MASTHEAD HAS NO CARD
+ *
+ * A bordered box around a heading and a count, on a page whose entire content is
+ * also bordered boxes, makes the page read as a stack of equal-weight panels.
+ * The masthead is separated by the rule beneath it instead, so it is visibly the
+ * page's own title rather than the first card in a list.
  */
 import { Link, useParams } from "@tanstack/react-router"
 import { Clock, FileDown, FileText, Folder, Plus } from "lucide-react"
 import { DocLink } from "#/components/DocLink"
+import { Chip, Eyebrow, LinkButton } from "#/components/ui"
 import { useDocumentsQuery, useSectionsQuery } from "#/lib/queries"
 import type { TreeNode } from "#/lib/shape"
 import {
@@ -35,7 +54,7 @@ function TreeList({
 	pathname: string
 }) {
 	return (
-		<ul className="space-y-1">
+		<ul className="space-y-px">
 			{nodes.map((node) => {
 				const isFolder = node.children.length > 0
 				const isActive = pathname === `/${node.slug}`
@@ -45,20 +64,22 @@ function TreeList({
 					<li key={node.slug}>
 						<DocLink
 							to={node.slug}
-							className={`flex items-center justify-between gap-2 text-xs py-1.5 px-2.5 rounded-md transition-colors ${
+							aria-current={isActive ? "page" : undefined}
+							className={[
+								"flex items-center justify-between gap-2 rounded-[var(--radius)] px-2 py-1.5 text-xs transition-colors",
 								isActive
-									? "text-[var(--text-primary)] bg-[var(--bg-elevated)] font-semibold border border-[var(--border-color)] shadow-xs"
+									? "border border-[var(--border-color)] bg-[var(--bg-elevated)] font-semibold text-[var(--text-primary)]"
 									: hasActiveChild
-										? "text-[var(--text-primary)] bg-[var(--bg-elevated)]"
-										: "text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-							}`}
+										? "text-[var(--text-primary)]"
+										: "text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]",
+							].join(" ")}
 						>
-							<span className="flex items-center gap-2 truncate">
-								<span className="text-[var(--text-dim)]">
+							<span className="flex min-w-0 items-center gap-1.5">
+								<span className="shrink-0 text-[var(--text-dim)]">
 									{isFolder ? (
-										<Folder className="w-3.5 h-3.5" />
+										<Folder className="h-3.5 w-3.5" />
 									) : (
-										<FileText className="w-3.5 h-3.5" />
+										<FileText className="h-3.5 w-3.5" />
 									)}
 								</span>
 								<span className="truncate font-medium">
@@ -66,13 +87,14 @@ function TreeList({
 								</span>
 							</span>
 							{isFolder && (
-								<span className="text-[10px] text-[var(--text-dim)] bg-[var(--bg-surface)] border border-[var(--border-color)] px-1.5 py-0.2 rounded font-mono">
-									{node.docCount} docs
+								<span className="shrink-0 font-mono text-[10px] text-[var(--text-dim)]">
+									{node.docCount}
 								</span>
 							)}
 						</DocLink>
+
 						{node.children.length > 0 && (
-							<div className="ml-3.5 border-l border-[var(--border-color)] pl-2.5 mt-0.5 space-y-0.5">
+							<div className="ml-3 mt-px border-l border-[var(--border-color)] pl-2">
 								<TreeList nodes={node.children} pathname={pathname} />
 							</div>
 						)}
@@ -94,138 +116,158 @@ export function SectionPage() {
 	const pathname = `/${section}`
 
 	return (
-		<div className="space-y-8">
-			<nav className="flex items-center gap-2 text-xs text-[var(--text-dim)] font-mono">
+		<div className="space-y-10">
+			{/* --------------------------------------------------- breadcrumb */}
+			<nav
+				aria-label="Breadcrumb"
+				className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-dim)]"
+			>
 				<Link
 					to="/"
-					className="hover:text-[var(--text-primary)] transition-colors"
+					className="transition-colors hover:text-[var(--text-primary)]"
 				>
 					{SITE_NAME}
 				</Link>
-				<span>/</span>
-				<span className="text-[var(--text-muted)] font-semibold font-sans">
+				<span aria-hidden>/</span>
+				<span className="font-semibold text-[var(--text-muted)]">
 					{info.label}
 				</span>
 			</nav>
 
-			<div className="bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl p-6 shadow-xs">
-				<div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-3">
-					<div className="flex items-center gap-3.5">
-						<div className="w-12 h-12 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-color)] flex items-center justify-center text-2xl">
-							{info.icon}
-						</div>
-						<div>
-							<h1 className="text-2xl sm:text-3xl font-extrabold text-[var(--text-primary)] tracking-tight">
-								{info.label}
-							</h1>
-							<p className="text-xs text-[var(--text-muted)] font-mono uppercase tracking-wider mt-0.5">
-								Section: <code>{section}</code>
-							</p>
-						</div>
-					</div>
-
-					<div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-						<span className="text-xs font-mono text-[var(--text-muted)] bg-[var(--bg-elevated)] border border-[var(--border-color)] px-2.5 py-1 rounded">
-							{sectionDocs.length} document
-							{sectionDocs.length !== 1 ? "s" : ""}
-						</span>
-
-						{sectionDocs.length > 0 && (
-							<DocLink
-								to={`/${section}/export`}
-								className="inline-flex items-center gap-1.5 text-xs bg-[var(--bg-elevated)] hover:bg-[var(--bg-elevated-hover)] border border-[var(--border-color)] text-[var(--text-primary)] px-3 py-1 rounded-md font-semibold transition-all shadow-xs"
-								title={`Export all ${info.label} documents to publication-grade PDF`}
-							>
-								<FileDown className="w-3.5 h-3.5" />
-								<span>Export PDF</span>
-							</DocLink>
-						)}
-
-						<a
-							href="/create"
-							className="inline-flex items-center gap-1.5 text-xs bg-[var(--brand)] hover:opacity-90 text-[var(--brand-fg)] px-3 py-1 rounded-md font-semibold transition-all shadow-xs"
-						>
-							<Plus className="w-3.5 h-3.5" />
-							<span>Create Doc</span>
-						</a>
-					</div>
+			{/* ----------------------------------------------------- masthead */}
+			<header className="border-b border-[var(--border-color)] pb-6">
+				<div className="mb-2 flex items-center gap-2.5">
+					<span
+						aria-hidden
+						className="flex h-9 w-9 items-center justify-center rounded-[var(--radius)] border border-[var(--border-color)] bg-[var(--bg-elevated)] text-lg"
+					>
+						{info.icon}
+					</span>
+					<Eyebrow as="div" className="text-[var(--text-dim)]">
+						Section · {section}
+					</Eyebrow>
 				</div>
 
+				<h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+					{info.label}
+				</h1>
+
 				{info.desc && (
-					<p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed max-w-2xl mt-2">
+					<p className="mt-2 max-w-2xl text-xs leading-relaxed text-[var(--text-muted)] sm:text-sm">
 						{info.desc}
 					</p>
 				)}
-			</div>
 
+				<div className="mt-4 flex flex-wrap items-center gap-2">
+					<Chip tone={sectionDocs.length > 0 ? "neutral" : "warn"}>
+						{sectionDocs.length} {sectionDocs.length === 1 ? "page" : "pages"}
+					</Chip>
+
+					{sectionDocs.length > 0 && (
+						<DocLink
+							to={`${section}/export`}
+							title={`Export every page in ${info.label}`}
+							className="inline-flex h-7 items-center gap-1.5 rounded-[var(--radius)] border border-[var(--border-color)] bg-[var(--bg-surface)] px-2.5 font-mono text-[11px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
+						>
+							<FileDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+							<span>Export PDF</span>
+						</DocLink>
+					)}
+
+					<LinkButton href="/create" variant="solid" size="sm">
+						<Plus className="h-3.5 w-3.5" />
+						<span>New page</span>
+					</LinkButton>
+				</div>
+			</header>
+
+			{/* --------------------------------------------------- folder tree */}
 			{tree.length > 0 && (
-				<section className="bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl p-5 shadow-xs">
-					<div className="flex items-center gap-2 mb-3 pb-2 border-b border-[var(--border-color)]">
-						<Folder className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-						<h2 className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider font-mono">
-							Folder &amp; Chapter Structure
-						</h2>
-					</div>
+				<section>
+					<Eyebrow icon={<Folder className="h-3 w-3" />} className="mb-3">
+						Folder structure
+					</Eyebrow>
 					<TreeList nodes={tree} pathname={pathname} />
 				</section>
 			)}
 
+			{/* --------------------------------------------------- all pages */}
 			{sectionDocs.length > 0 ? (
 				<section>
-					<div className="flex items-center gap-2 mb-3.5">
-						<FileText className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-						<h2 className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider font-mono">
-							All Documents in {info.label}
-						</h2>
+					<div className="mb-3 flex items-center justify-between">
+						<Eyebrow icon={<FileText className="h-3 w-3" />}>
+							All pages in {info.label}
+						</Eyebrow>
+						<span className="font-mono text-[10px] text-[var(--text-dim)]">
+							newest first
+						</span>
 					</div>
 
-					<div className="space-y-2">
+					{/*
+					 * Rows on hairlines, not cards. Twelve bordered cards at 80px each
+					 * is 960px of chrome to show twelve titles; a divided list shows the
+					 * same thing in half the height and lets the eye run down the titles.
+					 */}
+					<ul className="border-t border-[var(--border-color)]">
 						{byUpdatedDesc(sectionDocs).map((d) => (
-							<DocLink
-								key={d.slug}
-								to={d.slug}
-								className="group flex items-center justify-between gap-4 p-4 bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-color)] hover:border-[var(--text-muted)] rounded-xl transition-all shadow-xs"
-							>
-								<div className="flex items-center gap-3 min-w-0">
-									<FileText className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-									<div className="min-w-0">
-										<h3 className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] group-hover:underline truncate">
-											{d.title}
-										</h3>
-										{d.tags.length > 0 && (
-											<div className="flex flex-wrap gap-1 mt-1.5">
-												{d.tags.slice(0, 4).map((t) => (
-													<span
-														key={t}
-														className="text-[10px] px-1.5 py-0.2 bg-[var(--bg-elevated)] border border-[var(--border-color)] rounded text-[var(--text-muted)] font-mono"
-													>
-														#{t}
-													</span>
-												))}
-											</div>
-										)}
+							<li key={d.slug}>
+								<DocLink
+									to={d.slug}
+									className="group flex items-center justify-between gap-4 border-b border-[var(--border-color)] py-3 transition-colors hover:bg-[var(--bg-surface)]"
+								>
+									<div className="flex min-w-0 items-center gap-2.5">
+										<FileText className="h-3.5 w-3.5 shrink-0 text-[var(--text-dim)]" />
+										<div className="min-w-0">
+											<h3 className="truncate text-[13px] font-semibold text-[var(--text-primary)] group-hover:underline">
+												{d.title}
+											</h3>
+											{d.tags.length > 0 && (
+												<div className="mt-1 flex flex-wrap gap-1.5">
+													{d.tags.slice(0, 4).map((t) => (
+														<span
+															key={t}
+															className="font-mono text-[10px] text-[var(--text-dim)]"
+														>
+															#{t}
+														</span>
+													))}
+												</div>
+											)}
+										</div>
 									</div>
-								</div>
 
-								<time className="text-xs text-[var(--text-dim)] font-mono shrink-0 flex items-center gap-1">
-									<Clock className="w-3 h-3" />
-									<span>
-										{new Date(d.updatedAt).toLocaleDateString(undefined, {
-											month: "short",
-											day: "numeric",
-											year: "numeric",
-										})}
-									</span>
-								</time>
-							</DocLink>
+									<time className="flex shrink-0 items-center gap-1 font-mono text-[11px] text-[var(--text-dim)]">
+										<Clock className="h-3 w-3" />
+										<span>
+											{new Date(d.updatedAt).toLocaleDateString(undefined, {
+												month: "short",
+												day: "numeric",
+												year: "numeric",
+											})}
+										</span>
+									</time>
+								</DocLink>
+							</li>
 						))}
-					</div>
+					</ul>
 				</section>
 			) : (
-				<div className="text-center py-12 border border-[var(--border-color)] rounded-xl bg-[var(--bg-surface)]">
-					<p className="text-sm text-[var(--text-muted)]">
-						No documents in this section yet.
+				<div className="rounded-[var(--radius-lg)] border border-dashed border-[var(--border-color)] bg-[var(--bg-surface)] px-6 py-14 text-center">
+					<p className="text-sm font-semibold text-[var(--text-primary)]">
+						No pages in this section yet
 					</p>
+					<p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-[var(--text-muted)]">
+						Create the first one, or browse another section from the header.
+					</p>
+					<LinkButton
+						href="/create"
+						variant="outline"
+						size="sm"
+						className="mt-4"
+					>
+						<Plus className="h-3.5 w-3.5" />
+						<span>New page</span>
+					</LinkButton>
 				</div>
 			)}
 		</div>

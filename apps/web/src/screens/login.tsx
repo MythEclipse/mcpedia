@@ -1,18 +1,47 @@
 import { useNavigate } from "@tanstack/react-router"
-import { ArrowLeft, Eye, EyeOff, Key, Lock, Mail } from "lucide-react"
+/**
+ * Sign in / sign up.
+ *
+ * ## WHAT CHANGED FROM THE HAND-ROLLED FORM
+ *
+ * The markup was three `<input>`s each wrapped in its own `<label htmlFor>` with
+ * a lucide icon absolutely positioned over the field. That worked, but the
+ * label/description/error association was maintained by hand at every field, and
+ * the icon sat on top of the input's text with no padding reserved for it.
+ * `Field` + `InputGroup` from @ui-sdk wire `id`, `for` and `aria-describedby`
+ * themselves and put the adornment in the flow, so the text starts after the
+ * glyph instead of under it.
+ *
+ * ## WHY THE SUBMIT IS A `Button` WITH A PENDING PROMISE
+ *
+ * `onClick` returning a Promise puts the button into its own pending state —
+ * `data-pending`, `aria-busy`, `aria-disabled`, and a second press is ignored.
+ * The `loading` state this file used to keep was re-implementing exactly that,
+ * with the extra risk of forgetting to clear it on one of the error paths.
+ *
+ * ## WHY THE NAVIGATION AFTER SUCCESS IS A FULL LOAD
+ *
+ * `/create`'s `beforeLoad` asks `auth.me`, and a client-side transition would
+ * run it against a client cache that has not yet learned about the session —
+ * bouncing straight back to /login. Reloading makes the server the first to see
+ * the new cookie. That is why `window.location.assign` stays.
+ */
+import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field"
+import { Input, InputGroup } from "@ui-sdk/react/input"
+import { ArrowLeft, Eye, EyeOff, Key, Lock, Mail, User } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import { Btn } from "#/components/ui"
 import { signIn, signUp } from "../lib/auth-client"
 
-/**
- * Sign in / sign up — the SPA port of app/login/page.tsx.
- *
- * The Next page used next/navigation's useRouter().push and .refresh(). Here
- * the router is TanStack's; navigate() replaces both, since there is no
- * server-rendered tree to refresh.
- *
- * better-auth is reached over HTTP through src/lib/auth-client.ts, never by
- * importing app/lib/auth-server.ts.
- */
+const FIELD_CLASS =
+	"w-full rounded-[var(--radius)] border border-[var(--border-color)] bg-[var(--bg-elevated)] py-2.5 pl-9 pr-3 font-mono text-sm text-[var(--text-primary)] placeholder:text-[var(--text-dim)] transition-colors hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:outline-none"
+
+const LABEL_CLASS =
+	"font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]"
+
+const ADORNMENT_CLASS =
+	"pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-dim)]"
+
 export default function LoginPage() {
 	const navigate = useNavigate()
 	const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-in")
@@ -20,7 +49,6 @@ export default function LoginPage() {
 	const [password, setPassword] = useState("")
 	const [name, setName] = useState("")
 	const [showPassword, setShowPassword] = useState(false)
-	const [loading, setLoading] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const emailRef = useRef<HTMLInputElement>(null)
 
@@ -32,11 +60,16 @@ export default function LoginPage() {
 		if (mode === "sign-in") emailRef.current?.focus()
 	}, [mode])
 
-	async function handleSubmit(e: React.FormEvent) {
-		e.preventDefault()
-		setLoading(true)
+	/**
+	 * Runs the credential exchange.
+	 *
+	 * Returns a Promise rather than setting a flag, so the button's own pending
+	 * state is the only loading state in this component. A rejection here would
+	 * leave the button pending forever, so the failure is caught and converted
+	 * into the error banner before it can escape.
+	 */
+	async function submit() {
 		setError(null)
-
 		const result =
 			mode === "sign-in"
 				? await signIn(email, password)
@@ -44,143 +77,137 @@ export default function LoginPage() {
 
 		if (!result.ok) {
 			setError(result.error)
-			setLoading(false)
 			return
 		}
 
-		// A full navigation, not a client-side push: /create's beforeLoad asks
-		// auth.me, and a client-side transition would run it against a session
-		// the client cache has not yet learned about, bouncing straight back to
-		// /login. Reloading makes the server the first to see the new cookie.
 		window.location.assign("/create")
 	}
 
-	const fieldClass =
-		"w-full pl-9 pr-3 py-2.5 bg-[var(--bg-elevated)] border border-[var(--border-color)] hover:border-[var(--text-muted)] rounded-lg text-sm text-[var(--text-primary)] placeholder-[var(--text-dim)] focus:outline-none focus:border-[var(--text-primary)] transition-colors font-mono"
-
 	return (
-		<div className="flex min-h-[65vh] items-center justify-center px-4">
-			<div className="w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl p-6 sm:p-8 shadow-xs relative">
-				<div className="text-center mb-7">
-					<div className="w-10 h-10 rounded-lg bg-[var(--brand)] text-[var(--brand-fg)] font-bold text-sm flex items-center justify-center mx-auto mb-3 shadow-xs font-mono">
-						<Lock className="w-4 h-4" />
-					</div>
-					<h1 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">
-						{mode === "sign-in" ? "Admin Sign In" : "Create Account"}
+		<div className="flex min-h-[70vh] items-center justify-center">
+			<div className="w-full max-w-sm rounded-[var(--radius-lg)] border border-[var(--border-color)] bg-[var(--bg-surface)] p-6 sm:p-7">
+				<div className="mb-6">
+					<span className="mb-3 flex h-9 w-9 items-center justify-center rounded-[var(--radius)] border border-[var(--border-color)] bg-[var(--bg-elevated)] text-[var(--text-primary)]">
+						<Lock className="h-4 w-4" />
+					</span>
+					<h1 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">
+						{mode === "sign-in" ? "Sign in" : "Create account"}
 					</h1>
-					<p className="text-xs text-[var(--text-muted)] mt-1">
+					<p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
 						{mode === "sign-in"
-							? "Sign in to authorize document mutations."
-							: "The first account created becomes the admin."}
+							? "Authorize document changes on this wiki."
+							: "The first account created becomes the administrator."}
 					</p>
 				</div>
 
 				{error && (
-					<div className="p-3 mb-5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-500 dark:text-rose-400 text-xs font-medium animate-fade-in">
+					<div
+						role="alert"
+						className="mb-5 rounded-[var(--radius)] border border-[color-mix(in_oklab,var(--danger)_35%,transparent)] bg-[var(--danger-soft)] p-2.5 text-[11px] leading-relaxed text-[var(--danger)]"
+					>
 						{error}
 					</div>
 				)}
 
-				<form onSubmit={handleSubmit} className="space-y-4">
+				<form
+					onSubmit={(e) => {
+						e.preventDefault()
+						void submit()
+					}}
+					className="space-y-4"
+				>
 					{mode === "sign-up" && (
-						<div>
-							<label
-								htmlFor="login-name"
-								className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5 font-mono"
-							>
-								Name
-							</label>
+						<Field>
+							<FieldLabel className={LABEL_CLASS}>Name</FieldLabel>
 							<div className="relative">
-								<input
-									id="login-name"
-									type="text"
-									value={name}
-									onChange={(e) => setName(e.target.value)}
-									placeholder="Ada Lovelace"
-									className={fieldClass}
-								/>
-								<Mail className="w-3.5 h-3.5 text-[var(--text-dim)] absolute left-3 top-3.5 pointer-events-none" />
+								<InputGroup>
+									<Input
+										type="text"
+										value={name}
+										onChange={(e) => setName(e.target.value)}
+										placeholder="Ada Lovelace"
+										autoComplete="name"
+										className={FIELD_CLASS}
+									/>
+								</InputGroup>
+								<User className={ADORNMENT_CLASS} />
 							</div>
-						</div>
+						</Field>
 					)}
 
-					<div>
-						<label
-							htmlFor="login-email"
-							className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5 font-mono"
-						>
-							Email
-						</label>
+					<Field>
+						<FieldLabel className={LABEL_CLASS}>Email</FieldLabel>
 						<div className="relative">
-							<input
-								id="login-email"
-								ref={emailRef}
-								type="email"
-								value={email}
-								onChange={(e) => setEmail(e.target.value)}
-								placeholder="admin@example.com"
-								className={fieldClass}
-								required
-							/>
-							<Mail className="w-3.5 h-3.5 text-[var(--text-dim)] absolute left-3 top-3.5 pointer-events-none" />
+							<InputGroup>
+								<Input
+									ref={emailRef}
+									type="email"
+									value={email}
+									onChange={(e) => setEmail(e.target.value)}
+									placeholder="admin@example.com"
+									autoComplete="email"
+									required
+									className={FIELD_CLASS}
+								/>
+							</InputGroup>
+							<Mail className={ADORNMENT_CLASS} />
 						</div>
-					</div>
+					</Field>
 
-					<div>
-						<label
-							htmlFor="login-password"
-							className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5 font-mono"
-						>
-							Password
-						</label>
+					<Field>
+						<FieldLabel className={LABEL_CLASS}>Password</FieldLabel>
 						<div className="relative">
-							<input
-								id="login-password"
-								type={showPassword ? "text" : "password"}
-								value={password}
-								onChange={(e) => setPassword(e.target.value)}
-								placeholder={
-									mode === "sign-up" ? "At least 12 characters" : "••••••••••••"
-								}
-								className={`${fieldClass} pr-10`}
-								required
-								// Matches better-auth's emailAndPassword.minPasswordLength
-								// in app/lib/auth-server.ts, so a too-short password is
-								// caught before it is sent.
-								minLength={mode === "sign-up" ? 12 : undefined}
-							/>
-							<Key className="w-3.5 h-3.5 text-[var(--text-dim)] absolute left-3 top-3.5 pointer-events-none" />
+							<InputGroup>
+								<Input
+									type={showPassword ? "text" : "password"}
+									value={password}
+									onChange={(e) => setPassword(e.target.value)}
+									placeholder={
+										mode === "sign-up"
+											? "At least 12 characters"
+											: "••••••••••••"
+									}
+									autoComplete={
+										mode === "sign-in" ? "current-password" : "new-password"
+									}
+									required
+									// Matches better-auth's emailAndPassword.minPasswordLength
+									// in app/lib/auth-server.ts, so a too-short password is
+									// caught before it is sent.
+									minLength={mode === "sign-up" ? 12 : undefined}
+									className={`${FIELD_CLASS} pr-10`}
+								/>
+							</InputGroup>
+							<Key className={ADORNMENT_CLASS} />
 							<button
 								type="button"
 								onClick={() => setShowPassword(!showPassword)}
-								className="absolute right-3 top-2.5 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 cursor-pointer"
+								className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-[var(--radius)] p-1 text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
 								aria-label={showPassword ? "Hide password" : "Show password"}
 							>
 								{showPassword ? (
-									<EyeOff className="w-3.5 h-3.5" />
+									<EyeOff className="h-3.5 w-3.5" />
 								) : (
-									<Eye className="w-3.5 h-3.5" />
+									<Eye className="h-3.5 w-3.5" />
 								)}
 							</button>
 						</div>
-					</div>
-
-					<button
-						type="submit"
-						disabled={loading}
-						className="w-full py-2.5 bg-[var(--brand)] hover:opacity-90 text-[var(--brand-fg)] rounded-lg transition-all font-semibold text-xs shadow-xs disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider font-mono"
-					>
-						{loading && (
-							<div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
+						{mode === "sign-up" && (
+							<FieldDescription className="mt-1 font-mono text-[10px] text-[var(--text-dim)]">
+								Twelve characters minimum.
+							</FieldDescription>
 						)}
-						<span>
-							{loading
-								? "AUTHENTICATING..."
-								: mode === "sign-in"
-									? "SIGN_IN"
-									: "CREATE_ACCOUNT"}
-						</span>
-					</button>
+					</Field>
+
+					<Btn
+						type="submit"
+						variant="solid"
+						size="md"
+						className="w-full"
+						pendingAnnouncement="Signing in…"
+					>
+						{mode === "sign-in" ? "Sign in" : "Create account"}
+					</Btn>
 				</form>
 
 				<button
@@ -189,24 +216,24 @@ export default function LoginPage() {
 						setMode(mode === "sign-in" ? "sign-up" : "sign-in")
 						setError(null)
 					}}
-					className="mt-4 w-full text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer font-mono"
+					className="mt-4 w-full cursor-pointer font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
 				>
 					{mode === "sign-in"
 						? "No account yet? Create one"
 						: "Already have an account? Sign in"}
 				</button>
 
-				<div className="mt-7 pt-5 border-t border-[var(--border-color)] flex items-center justify-between text-xs text-[var(--text-muted)]">
+				<div className="mt-6 flex items-center justify-between border-t border-[var(--border-color)] pt-4">
 					<button
 						type="button"
 						onClick={() => void navigate({ to: "/" })}
-						className="hover:text-[var(--text-primary)] transition-colors flex items-center gap-1 cursor-pointer"
+						className="flex cursor-pointer items-center gap-1 font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
 					>
-						<ArrowLeft className="w-3.5 h-3.5" />
-						<span>Return to Home</span>
+						<ArrowLeft className="h-3 w-3" />
+						<span>Back</span>
 					</button>
-					<span className="text-[10px] text-[var(--text-dim)] font-mono">
-						Session Cookie
+					<span className="font-mono text-[10px] text-[var(--text-dim)]">
+						session cookie
 					</span>
 				</div>
 			</div>

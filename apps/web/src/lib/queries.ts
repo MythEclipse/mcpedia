@@ -5,16 +5,20 @@
  * the ported routes need is here, and each hook names the procedure it calls so
  * the data path is readable from the call site.
  *
- * TWO DELIBERATE CHOICES:
+ * ## RETRY POLICY — ONE PLACE, NOT TWELVE
  *
- * 1. No `retry`. The Next pages rendered whatever the API returned, including
- *    an error. A knowledge base that 404s once should say so rather than
- *    silently refetching three times and flashing — and oRPC errors carry real
- *    status codes, so a retry on a 4xx is wasted work by construction.
+ * Retries are decided in main.tsx by `isRetryable`, and NO hook sets its own
+ * `retry` except `useQueueCounts` (which documents why below). That is a
+ * correction: every hook used to carry `retry: false`, which meant the global
+ * policy in main.tsx could never fire — it was dead code by construction. A
+ * policy stated twice is a policy that disagrees with itself, and the losing
+ * copy is whichever one a reader is not looking at.
  *
- * 2. `staleTime` per hook rather than globally. The document list and section
- *    registry change rarely; search results are per-keystroke and should never
- *    be served stale. One global value would be wrong for one of those.
+ * ## STALE TIME IS PER HOOK, DELIBERATELY
+ *
+ * The document list and section registry change rarely; search results are
+ * per-keystroke and should never be served stale. One global value would be
+ * wrong for one of those, so `staleTime` stays local.
  */
 
 import type { ExportSortOption, SectionInfo } from "@mcpedia/types"
@@ -24,15 +28,28 @@ import {
 	useQuery,
 } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
-import { fetchMe, type MeResponse, RPC_BASE, rpcCall } from "#/lib/api-client"
-import type { QueueCounts, TagCount } from "#/lib/orpc"
-import { fetchExportData, fetchQueueStatus, fetchTags } from "#/lib/orpc"
-import type { ProcedureResult } from "#/lib/orpc-client"
+import type { DocumentResult, MeResponse } from "#/lib/api"
+import {
+	fetchDocument,
+	fetchDocuments,
+	fetchExportData,
+	fetchFolderInfo,
+	fetchMe,
+	fetchQueueStatus,
+	fetchRelated,
+	fetchRevision,
+	fetchRevisions,
+	fetchSearch,
+	fetchSections,
+	fetchTags,
+} from "#/lib/api"
 import type {
 	DocSummary,
 	FolderContents,
+	QueueCounts,
 	SearchMode,
 	SearchResult,
+	TagCount,
 } from "#/lib/shape"
 import {
 	folderContents,
@@ -81,9 +98,8 @@ export function useSectionsQuery(): UseQueryResult<SectionInfo[]> {
 	return useQuery(
 		queryOptions({
 			queryKey: qk.sections,
-			queryFn: () => rpcCall(RPC_BASE, ["documents", "sections"] as const),
+			queryFn: () => fetchSections(),
 			staleTime: 60_000,
-			retry: false,
 		}),
 	)
 }
@@ -101,8 +117,8 @@ export function useSectionsQuery(): UseQueryResult<SectionInfo[]> {
  *
  * `auth.me` is public and non-throwing — it answers `authenticated: false` with
  * a 200 when signed out — so a failed call is a transport problem, not an
- * authorization answer. `retry: false` and a short staleTime keep it from
- * hammering the API on every navigation while still picking up a sign-in.
+ * authorization answer. A short staleTime keeps it from hammering the API on
+ * every navigation while still picking up a sign-in.
  *
  * This is UX ONLY. Every write it enables is gated server-side by
  * `requireWriteAuthOrSession`; rendering a button it should not have granted
@@ -114,7 +130,6 @@ export function useMeQuery(): UseQueryResult<MeResponse> {
 			queryKey: qk.me,
 			queryFn: () => fetchMe(),
 			staleTime: 60_000,
-			retry: false,
 		}),
 	)
 }
@@ -132,31 +147,26 @@ export function useDocumentsQuery(
 	return useQuery(
 		queryOptions({
 			queryKey: qk.documents(section),
-			queryFn: async () =>
-				(
-					await rpcCall(
-						RPC_BASE,
-						["documents", "list"] as const,
-						section ? { section } : undefined,
-					)
-				).map(toDocSummary),
+			queryFn: async () => (await fetchDocuments(section)).map(toDocSummary),
 			staleTime: 30_000,
-			retry: false,
 		}),
 	)
 }
 
-/** What documents.get returns: the full Document, or null when absent. */
-export type DocumentResult = ProcedureResult<["documents", "get"]>
+/**
+ * Re-exported from ./api so a route can keep importing its types from the hook
+ * module it already depends on. The type itself is declared beside the procedure
+ * that produces it.
+ */
+export type { DocumentResult }
 
 /** One document with its markdown body. Null when it does not exist. */
 export function useDocumentQuery(slug: string): UseQueryResult<DocumentResult> {
 	return useQuery(
 		queryOptions({
 			queryKey: qk.document(slug),
-			queryFn: () => rpcCall(RPC_BASE, ["documents", "get"] as const, { slug }),
+			queryFn: () => fetchDocument(slug),
 			staleTime: 30_000,
-			retry: false,
 		}),
 	)
 }
@@ -166,15 +176,8 @@ export function useRelatedQuery(slug: string, limit = 4) {
 	return useQuery(
 		queryOptions({
 			queryKey: [...qk.related(slug), limit],
-			queryFn: async () =>
-				(
-					await rpcCall(RPC_BASE, ["documents", "related"] as const, {
-						slug,
-						limit,
-					})
-				).map(toDocSummary),
+			queryFn: async () => (await fetchRelated(slug, limit)).map(toDocSummary),
 			staleTime: 60_000,
-			retry: false,
 		}),
 	)
 }
@@ -196,13 +199,8 @@ export function useFolderInfoQuery(
 	return useQuery(
 		queryOptions({
 			queryKey: qk.folderInfo(section, path),
-			queryFn: () =>
-				rpcCall(RPC_BASE, ["documents", "folderInfo"] as const, {
-					section,
-					path,
-				}),
+			queryFn: () => fetchFolderInfo(section, path),
 			enabled,
-			retry: false,
 		}),
 	)
 }
@@ -223,30 +221,10 @@ export function useSearchQuery(
 	return useQuery(
 		queryOptions({
 			queryKey: [...qk.search(trimmed, mode), limit],
-			queryFn: async () => {
-				const input = { q: trimmed, limit }
-				// Three procedures still exist and are still called separately, but
-				// they no longer return three shapes: the API maps every mode onto
-				// document hits via hindsight, so one normalizer serves all of them.
-				//
-				// Which procedure is called is kept rather than collapsed into one,
-				// because the mode is part of the query key and of the MCP tool
-				// surface — collapsing it would change which procedure a caller
-				// reaches for, which is a product decision rather than a cleanup.
-				const procedure =
-					mode === "keyword"
-						? "keyword"
-						: mode === "semantic"
-							? "semantic"
-							: "hybrid"
-				return normalize(
-					await rpcCall(RPC_BASE, ["search", procedure] as const, input),
-				)
-			},
+			queryFn: async () => normalize(await fetchSearch(mode, trimmed, limit)),
 			enabled: trimmed.length > 0,
 			// Search is per-keystroke: never show a previous query's results.
 			staleTime: 0,
-			retry: false,
 		}),
 	)
 }
@@ -280,10 +258,12 @@ const QUEUE_POLL_MS = 8_000
  * with different intervals would fetch on their own schedules and reintroduce
  * exactly the disagreement the shared key prevented. One interval, one poller.
  *
- * `retry: false` is load-bearing rather than inherited. When Redis is down the
- * API returns zeroed counters instead of failing, so this query normally cannot
- * error; and if it does, a retry would fight the poll interval and keep the badge
- * spinning where the previous behaviour settled it on "index idle".
+ * `retry: false` is the one local override, and it is load-bearing rather than
+ * inherited. When Redis is down the API returns zeroed counters instead of
+ * failing, so this query normally cannot error; and if it does, a retry would
+ * fight the poll interval and keep the badge spinning where the previous
+ * behaviour settled it on "index idle". Every other hook defers to the global
+ * policy in main.tsx.
  */
 export function useQueueCounts(): UseQueryResult<QueueCounts> {
 	return useQuery(
@@ -311,7 +291,6 @@ export function useTagsQuery(limit: number): UseQueryResult<TagCount[]> {
 			queryKey: qk.tags(limit),
 			queryFn: () => fetchTags(limit),
 			staleTime: 5 * 60_000,
-			retry: false,
 		}),
 	)
 }
@@ -333,10 +312,8 @@ export function useRevisionsQuery(slug: string, limit = 50) {
 	return useQuery(
 		queryOptions({
 			queryKey: [...qk.revisions(slug), limit],
-			queryFn: () =>
-				rpcCall(RPC_BASE, ["revisions", "list"] as const, { slug, limit }),
+			queryFn: () => fetchRevisions(slug, limit),
 			staleTime: 30_000,
-			retry: false,
 		}),
 	)
 }
@@ -352,11 +329,10 @@ export function useRevisionQuery(id: string, enabled = true) {
 	return useQuery(
 		queryOptions({
 			queryKey: qk.revision(id),
-			queryFn: () => rpcCall(RPC_BASE, ["revisions", "get"] as const, { id }),
+			queryFn: () => fetchRevision(id),
 			enabled: enabled && Boolean(id),
 			// A revision is immutable by definition: the row is never rewritten.
 			staleTime: Number.POSITIVE_INFINITY,
-			retry: false,
 		}),
 	)
 }
@@ -398,7 +374,6 @@ export function useExportDataQuery(
 			// Export bodies are stable and expensive to fetch; a minute of
 			// staleness is right for a print-preview surface.
 			staleTime: 60_000,
-			retry: false,
 		}),
 	)
 }

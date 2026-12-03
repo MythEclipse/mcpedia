@@ -161,14 +161,17 @@ type Walk<Node, Tail extends readonly string[]> = Tail extends readonly [
 		? Unwrap<R>
 		: unknown
 
-/** Shape of the ORPCError body the API returns for a rejected call. */
-interface OrpcErrorJson {
-	defined: boolean
-	code: string
-	status: number
-	message: string
-	data?: unknown
-}
+/**
+ * The error taxonomy lives in ./errors — see the note there on why the classes
+ * are not declared in the transport that throws them. Only what this file needs
+ * is imported; the rest is re-exported so a caller can reach the whole surface
+ * through the transport it already depends on.
+ */
+import type { OrpcErrorJson } from "./errors"
+import { OrpcCallError, OrpcTransportError } from "./errors"
+
+export type { OrpcErrorJson } from "./errors"
+export { OrpcCallError, OrpcTransportError } from "./errors"
 
 /**
  * Is this an ORPCError body, per isORPCErrorJson?
@@ -177,6 +180,10 @@ interface OrpcErrorJson {
  * extra key is not an error envelope. That strictness is what stops a document
  * that happens to contain fields called `code`/`status` from being misread as a
  * failure, so it is reproduced rather than loosened.
+ *
+ * This stays in the transport rather than moving to ./errors because it tests a
+ * property of the WIRE FORMAT: it decides whether a payload is an error envelope
+ * at all, before any error class is constructed.
  */
 export function isOrpcErrorJson(value: unknown): value is OrpcErrorJson {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -195,35 +202,29 @@ export function isOrpcErrorJson(value: unknown): value is OrpcErrorJson {
 	)
 }
 
-/** A call the API rejected. Carries the API's own code and status. */
-export class OrpcCallError extends Error {
-	readonly code: string
-	readonly status: number
-	constructor(body: OrpcErrorJson) {
-		super(body.message)
-		this.name = "OrpcCallError"
-		this.code = body.code
-		this.status = body.status
-	}
-}
-
 /**
- * The API could not be reached, or answered with something that is not the RPC
- * protocol at all (a proxy error page, a wrong port, a hung connection).
+ * The oRPC mount point the SPA talks to.
  *
- * Deliberately a DIFFERENT type from OrpcCallError. The gate in the create page
- * distinguishes "your session is not an admin, log in again" (an OrpcCallError
- * with UNAUTHORIZED) from "the API is down" (this) — collapsing them would
- * send an operator to the login page when the real problem is a dead backend.
+ * ## WHY /trpc AND NOT /rpc
+ *
+ * The API mounts the router at BOTH paths (apps/api/src/app.ts), so either
+ * would work against the origin directly. But the browser only ever sees what
+ * Caddy forwards, and /etc/caddy/Caddyfile currently proxies `/trpc/*` to
+ * :4020 on both the wiki. and mcpedia. blocks — there is deliberately NO
+ * `/rpc/*` handle. A SPA calling `/rpc` would be swallowed by the web app's
+ * catch-all and 404 in production while working perfectly in dev, because the
+ * Vite proxy has both paths.
+ *
+ * So /trpc is the only base that is correct at the edge today. When the Caddy
+ * config gains a `/rpc/*` block, switch this constant and the Vite proxy in
+ * the same commit.
+ *
+ * It lives in the transport rather than beside the procedure wrappers because it
+ * is a property of the WIRE, not of any one procedure: every call needs it, and
+ * a module that names procedures should not be the place another module has to
+ * import from to reach it.
  */
-export class OrpcTransportError extends Error {
-	readonly status?: number
-	constructor(message: string, status?: number) {
-		super(message)
-		this.name = "OrpcTransportError"
-		this.status = status
-	}
-}
+export const RPC_BASE = "/trpc"
 
 /**
  * Join a procedure path onto the mount point the way toHttpPath does:

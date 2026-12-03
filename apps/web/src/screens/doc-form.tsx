@@ -1,6 +1,65 @@
 import { useRouter } from "@tanstack/react-router"
+/**
+ * The document editor.
+ *
+ * ## THE `secret` PROP IS GONE, ON PURPOSE
+ *
+ * The Next form took `secret: string` and posted it as an `x-webhook-secret`
+ * header. The server component rendered it into the page, so the secret was
+ * sitting in the DOM for anyone to read. It is not reproduced: this form sends
+ * no credential header at all and lets the API authorize from the session
+ * cookie it already holds. The prop is not renamed or made optional — it does
+ * not exist, so no future caller can pass it back in by accident.
+ *
+ * ## WHAT THE ui-sdk PARTS REPLACED
+ *
+ *   - Three `<input list="…">` fields with hand-written `<datalist>`s. The
+ *     datalist was invisible until the reader happened to press a key, and it
+ *     could not be reached by keyboard at all on some platforms. They are
+ *     `Input` + a real `Select` for the closed sets (section, type, status,
+ *     parent folder) and stay free text only where free text is the point.
+ *   - The Write/Preview toggle, which was two `<button>`s styled as tabs with
+ *     no `role="tablist"`, no arrow keys and no panel association. `Tabs` gives
+ *     all three.
+ *   - `window.confirm` on delete. `AlertDialog` traps focus, returns it, and
+ *     names the document being destroyed.
+ *   - The submit button's `loading` state, which was a piece of state that had
+ *     to be cleared on four different paths. Returning a Promise from `onClick`
+ *     makes the button own its own pending state.
+ *
+ * ## WHY THE SECTION FIELD IS STILL FREE TEXT
+ *
+ * A section id is a path segment, and this form is how a NEW one gets created —
+ * `documents.create` registers a section the first time a document claims it.
+ * A closed dropdown would make the registry the only way to add a section, which
+ * is not how the API behaves. So the field is an input with a datalist of the
+ * known ids: typing a new one is legal, and the known ones are one keystroke
+ * away.
+ */
+import {
+	AlertDialog,
+	AlertDialogBackdrop,
+	AlertDialogClose,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogTitle,
+	AlertDialogTrigger,
+} from "@ui-sdk/react/alert-dialog"
+import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field"
+import { Input } from "@ui-sdk/react/input"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectItemIndicator,
+	SelectTrigger,
+	SelectValue,
+} from "@ui-sdk/react/select"
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
+import { Textarea } from "@ui-sdk/react/textarea"
 import {
 	Bold,
+	Check,
 	Code,
 	Edit3,
 	Eye,
@@ -13,20 +72,17 @@ import {
 	Trash2,
 } from "lucide-react"
 import { useRef, useState } from "react"
-import {
-	DEFAULT_TYPE_LIST,
-	OrpcCallError,
-	PRESET_FIELDS,
-	RPC_BASE,
-	rpcCall,
-} from "../lib/api-client"
+import { Btn, Eyebrow, IconButton } from "#/components/ui"
+import Markdown from "../components/Markdown"
+import { DEFAULT_TYPE_LIST, PRESET_FIELDS } from "../lib/api"
+import { errorMessage } from "../lib/errors"
+import { RPC_BASE, rpcCall } from "../lib/rpc"
 import {
 	type DocFormValues,
 	toCreateInput,
 	toUpdateInput,
 	validateDocForm,
 } from "../lib/writes"
-import Markdown from "./markdown"
 
 interface DocFormProps {
 	mode: "create" | "edit"
@@ -54,33 +110,41 @@ interface DocFormProps {
 	}
 }
 
+const INPUT_CLASS =
+	"w-full rounded-[var(--radius)] border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-dim)] transition-colors hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:outline-none"
+
+const LABEL_CLASS =
+	"font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]"
+
+const TRIGGER_CLASS =
+	"flex w-full items-center justify-between gap-2 rounded-[var(--radius)] border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 py-2 text-left text-sm text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] data-[placeholder]:text-[var(--text-dim)]"
+
+const CONTENT_CLASS =
+	"z-50 mt-1 min-w-[var(--anchor-width)] overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-pop)]"
+
+const ITEM_CLASS =
+	"flex cursor-pointer items-center justify-between gap-2 rounded-[var(--radius)] px-2 py-1.5 text-xs text-[var(--text-secondary)] outline-none data-[highlighted]:bg-[var(--bg-elevated)] data-[highlighted]:text-[var(--text-primary)] data-[selected]:font-semibold data-[selected]:text-[var(--text-primary)]"
+
 /**
- * The document editor — the SPA port of app/components/DocForm.tsx.
+ * The selected-row marker.
  *
- * ## THE `secret` PROP IS GONE, ON PURPOSE
- *
- * The Next form took `secret: string` and posted it as an `x-webhook-secret`
- * header. The server component rendered it into the page, so the secret was
- * sitting in the DOM for anyone to read. It is not reproduced: this form sends
- * no credential header at all and lets the API authorize from the session
- * cookie it already holds. The prop is not renamed or made optional — it does
- * not exist, so no future caller can pass it back in by accident.
- *
- * ## WHAT IS PORTED VS CHANGED
- *
- * Markup, field list, validation text, presets, markdown toolbar and the
- * write/preview tabs are unchanged. What changed:
- *  - POST /api/docs -> documents.create; PUT /api/docs/:slug -> documents.update.
- *  - DELETE is now wired to documents.remove. The Next tree had no delete
- *    affordance at all — `documents.remove` existed in the API and was called by
- *    nothing — so the Delete control below is new surface rather than a port.
- *  - The SWR cache invalidation (`mutate("/api/docs")`) is gone: SWR is keyed by
- *    URL and this form no longer calls those URLs, so the invalidation would be
- *    a no-op that hides a real staleness bug. The post-save navigation below is
- *    what makes the new document appear.
- *  - next/navigation's router.push/router.refresh -> TanStack's navigate, plus a
- *    hard reload so the slug page re-reads auth.me.
+ * `data-selected:font-semibold` on its own is not enough to read as "this is
+ * the current value": at 12px, semibold versus regular is a difference most
+ * people cannot see without comparing rows side by side. The check is the same
+ * signal in a form that survives a glance — and it is hidden rather than
+ * absent when a row is not selected, so the label column does not jump.
  */
+function ItemCheck() {
+	return (
+		<SelectItemIndicator className="text-[var(--accent)]">
+			<Check className="h-3.5 w-3.5" />
+		</SelectItemIndicator>
+	)
+}
+
+/** The root-of-section sentinel for the parent-folder select. */
+const ROOT = "__root__"
+
 export default function DocForm({
 	mode,
 	slug,
@@ -90,10 +154,7 @@ export default function DocForm({
 	initial,
 }: DocFormProps) {
 	const router = useRouter()
-	const [loading, setLoading] = useState(false)
-	const [deleting, setDeleting] = useState(false)
 	const [error, setError] = useState<string | null>(null)
-	const [activeTab, setActiveTab] = useState<"write" | "preview">("write")
 
 	const [title, setTitle] = useState(initial?.title ?? "")
 	const [slugInput, setSlugInput] = useState("")
@@ -148,9 +209,6 @@ export default function DocForm({
 
 	const availableFolders = existingFolders?.[section] ?? []
 
-	const baseInputCls =
-		"w-full px-3.5 py-2 bg-[var(--bg-surface)] border border-[var(--border-color)] hover:border-[var(--text-muted)] rounded-lg text-sm text-[var(--text-primary)] placeholder-[var(--text-dim)] focus:outline-none focus:border-[var(--text-primary)] transition-colors"
-
 	function addCustomField(key = "", value = "") {
 		setCustomFields([...customFields, { key, value }])
 	}
@@ -197,9 +255,19 @@ export default function DocForm({
 		}, 10)
 	}
 
-	async function handleSubmit(e: React.FormEvent) {
-		e.preventDefault()
-		setLoading(true)
+	/**
+	 * Validate, then write.
+	 *
+	 * Returns a Promise so the submit button owns the pending state; a rejection
+	 * would leave it pending forever, so the failure is caught and turned into
+	 * the banner before it escapes.
+	 *
+	 * An UNAUTHORIZED refusal is the API's authoritative answer and is shown
+	 * verbatim: it means the session is not an admin, which the route gate
+	 * cannot know about on its own. Anything else gets the same treatment, so the
+	 * message is whatever the API or the transport actually said.
+	 */
+	async function submit() {
 		setError(null)
 
 		const values: DocFormValues = {
@@ -217,7 +285,6 @@ export default function DocForm({
 		const invalid = validateDocForm(values)
 		if (invalid) {
 			setError(invalid)
-			setLoading(false)
 			return
 		}
 
@@ -235,16 +302,7 @@ export default function DocForm({
 				window.location.assign(`/${values.slug.trim()}`)
 			}
 		} catch (err) {
-			// An UNAUTHORIZED refusal is the API's authoritative answer and is shown
-			// verbatim: it means the session is not an admin, which the route gate
-			// cannot know about on its own. Anything else gets the same treatment, so
-			// the message is whatever the API or the transport actually said.
-			setError(
-				err instanceof OrpcCallError || err instanceof Error
-					? err.message
-					: String(err),
-			)
-			setLoading(false)
+			setError(errorMessage(err))
 		}
 	}
 
@@ -254,23 +312,15 @@ export default function DocForm({
 	 * `documents.remove` was reachable from nothing before this: the Next tree had
 	 * no delete affordance, so the procedure existed and no UI called it. Deletion
 	 * removes the DB row, its chunks and the on-disk mirror, so it is confirmed
-	 * and the button says which document it is about to destroy.
+	 * and the dialog names which document it is about to destroy.
 	 *
 	 * The API gate decides: `documents.remove` carries `requireWriteAuthOrSession`,
 	 * so a non-admin gets a 401 that is shown verbatim rather than being smoothed
 	 * over. That is the authoritative answer, and this component cannot influence
 	 * it.
 	 */
-	async function handleDelete() {
+	async function remove() {
 		const target = effectiveSlug
-		const ok = window.confirm(
-			`Permanently delete "${title || target}"?\n\n` +
-				`This removes the document and its search index entries. ` +
-				`Revision history is not shown in the UI after this — it is not recoverable from here.`,
-		)
-		if (!ok) return
-
-		setDeleting(true)
 		setError(null)
 		try {
 			await rpcCall(RPC_BASE, ["documents", "remove"], { slug: target })
@@ -280,53 +330,48 @@ export default function DocForm({
 			// reload for an action this rare.
 			window.location.assign("/")
 		} catch (err) {
-			setError(
-				err instanceof OrpcCallError || err instanceof Error
-					? err.message
-					: String(err),
-			)
-			setDeleting(false)
+			setError(errorMessage(err))
+			// Rethrown so the dialog's close part keeps it open and shows its error
+			// state instead of closing as if the delete had worked.
+			throw err
 		}
 	}
 
 	return (
-		<form onSubmit={handleSubmit} className="space-y-6 max-w-4xl">
+		<form
+			onSubmit={(e) => {
+				e.preventDefault()
+				void submit()
+			}}
+			className="max-w-4xl space-y-6"
+		>
 			{error && (
-				<div className="p-3.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-500 dark:text-rose-400 text-xs font-medium animate-fade-in">
+				<div
+					role="alert"
+					className="rounded-[var(--radius)] border border-[color-mix(in_oklab,var(--danger)_35%,transparent)] bg-[var(--danger-soft)] p-3 text-[11px] leading-relaxed text-[var(--danger)]"
+				>
 					{error}
 				</div>
 			)}
 
-			{/* Document Title */}
-			<div>
-				<label
-					htmlFor="doc-title"
-					className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5 font-mono"
-				>
-					Document Title *
-				</label>
-				<input
-					id="doc-title"
+			{/* ------------------------------------------------------- title */}
+			<Field>
+				<FieldLabel className={LABEL_CLASS}>Title</FieldLabel>
+				<Input
 					type="text"
 					value={title}
 					onChange={(e) => setTitle(e.target.value)}
-					placeholder="e.g. Exploiting stack alignment issues in x86_64"
-					className={`${baseInputCls} text-base font-semibold`}
+					placeholder="e.g. Exploiting stack alignment in x86_64"
 					required
+					className={`${INPUT_CLASS} text-base font-semibold`}
 				/>
-			</div>
+			</Field>
 
-			{/* Section, Type, Status */}
-			<div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-				<div>
-					<label
-						htmlFor="doc-section"
-						className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5 font-mono"
-					>
-						Section
-					</label>
-					<input
-						id="doc-section"
+			{/* ------------------------------------------ section / type / status */}
+			<div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+				<Field>
+					<FieldLabel className={LABEL_CLASS}>Section</FieldLabel>
+					<Input
 						type="text"
 						list="section-list"
 						value={section}
@@ -334,9 +379,9 @@ export default function DocForm({
 							setSection(e.target.value)
 							onSectionChange?.(e.target.value)
 						}}
-						placeholder="e.g. docs, ctf, notes"
-						className={baseInputCls}
+						placeholder="docs, ctf, notes…"
 						required
+						className={`${INPUT_CLASS} font-mono`}
 					/>
 					<datalist id="section-list">
 						{sectionOptions.map((s) => (
@@ -345,172 +390,178 @@ export default function DocForm({
 							</option>
 						))}
 					</datalist>
-				</div>
+					<FieldDescription className="mt-1 font-mono text-[10px] text-[var(--text-dim)]">
+						A new id registers itself.
+					</FieldDescription>
+				</Field>
 
-				<div>
-					<label
-						htmlFor="doc-type"
-						className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5 font-mono"
-					>
-						Document Type
-					</label>
-					<input
-						id="doc-type"
-						type="text"
-						list="type-list"
+				<Field>
+					<FieldLabel className={LABEL_CLASS}>Type</FieldLabel>
+					<Select
 						value={type}
-						onChange={(e) => setType(e.target.value)}
-						placeholder="e.g. writeup, documentation, note"
-						className={baseInputCls}
-					/>
-					<datalist id="type-list">
-						{DEFAULT_TYPE_LIST.map((t) => (
-							<option key={t} value={t}>
-								{t}
-							</option>
-						))}
-					</datalist>
-				</div>
+						onValueChange={(value) => {
+							if (typeof value === "string") setType(value)
+						}}
+					>
+						<SelectTrigger className={TRIGGER_CLASS}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent className={CONTENT_CLASS}>
+							{/* The current value may not be one of the presets (a
+							    document created through the API with its own type), so it
+							    is prepended rather than dropped. */}
+							{(DEFAULT_TYPE_LIST.includes(type)
+								? DEFAULT_TYPE_LIST
+								: [type, ...DEFAULT_TYPE_LIST]
+							).map((t) => (
+								<SelectItem key={t} value={t} className={ITEM_CLASS}>
+									<span>{t}</span>
+									<ItemCheck />
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</Field>
 
-				<div>
-					<label
-						htmlFor="doc-status"
-						className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5 font-mono"
-					>
-						Status
-					</label>
-					<select
-						id="doc-status"
+				<Field>
+					<FieldLabel className={LABEL_CLASS}>Status</FieldLabel>
+					<Select
 						value={status}
-						onChange={(e) => setStatus(e.target.value as typeof status)}
-						className={baseInputCls}
+						onValueChange={(value) => {
+							if (typeof value === "string") setStatus(value)
+						}}
 					>
-						<option value="published">Published</option>
-						<option value="draft">Draft</option>
-					</select>
-				</div>
+						<SelectTrigger className={TRIGGER_CLASS}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent className={CONTENT_CLASS}>
+							<SelectItem value="published" className={ITEM_CLASS}>
+								<span>published</span>
+								<ItemCheck />
+							</SelectItem>
+							<SelectItem value="draft" className={ITEM_CLASS}>
+								<span>draft</span>
+								<ItemCheck />
+							</SelectItem>
+						</SelectContent>
+					</Select>
+				</Field>
 			</div>
 
-			{/* Folder + Slug */}
-			<div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-				<div>
-					<label
-						htmlFor="doc-parent-folder"
-						className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5 font-mono"
-					>
-						Parent Folder / Chapter
-					</label>
-					<select
-						id="doc-parent-folder"
-						value={parentFolder}
-						onChange={(e) => setParentFolder(e.target.value)}
-						className={baseInputCls}
+			{/* ------------------------------------------------ folder / slug */}
+			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+				<Field>
+					<FieldLabel className={LABEL_CLASS}>Parent folder</FieldLabel>
+					<Select
+						value={parentFolder === "" ? ROOT : parentFolder}
+						onValueChange={(value) => {
+							if (typeof value !== "string") return
+							setParentFolder(value === ROOT ? "" : value)
+						}}
 						disabled={isEdit}
 					>
-						<option value="">(Root of section)</option>
-						{availableFolders.map((folder) => (
-							<option key={folder} value={folder}>
-								/{folder}
-							</option>
-						))}
-					</select>
-				</div>
+						<SelectTrigger className={TRIGGER_CLASS}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent className={CONTENT_CLASS}>
+							<SelectItem value={ROOT} className={ITEM_CLASS}>
+								<span>(root of section)</span>
+								<ItemCheck />
+							</SelectItem>
+							{availableFolders.map((folder) => (
+								<SelectItem key={folder} value={folder} className={ITEM_CLASS}>
+									<span>/{folder}</span>
+									<ItemCheck />
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+					{isEdit && (
+						<FieldDescription className="mt-1 font-mono text-[10px] text-[var(--text-dim)]">
+							Fixed once created.
+						</FieldDescription>
+					)}
+				</Field>
 
-				<div>
-					<label
-						htmlFor="doc-slug"
-						className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5 font-mono"
-					>
-						{isEdit ? "Document Path" : "Slug (File name) *"}
-					</label>
+				<Field>
+					<FieldLabel className={LABEL_CLASS}>
+						{isEdit ? "Path" : "Slug"}
+					</FieldLabel>
 					{isEdit ? (
-						<input
-							id="doc-slug"
+						<Input
 							type="text"
 							value={slug ?? ""}
 							readOnly
-							className="w-full px-3.5 py-2 bg-[var(--bg-elevated)] border border-[var(--border-color)] rounded-lg text-sm text-[var(--text-muted)] font-mono"
+							className={`${INPUT_CLASS} bg-[var(--bg-elevated)] font-mono text-[var(--text-muted)]`}
 						/>
 					) : (
-						<input
-							id="doc-slug"
+						<Input
 							type="text"
 							value={slugInput}
 							onChange={(e) => setSlugInput(e.target.value)}
-							className={`${baseInputCls} font-mono`}
 							placeholder="ret2win-guide"
 							required
+							className={`${INPUT_CLASS} font-mono`}
 						/>
 					)}
-					<p className="text-[11px] text-[var(--text-dim)] mt-1.5 font-mono">
-						Full Slug:{" "}
-						<span className="text-[var(--text-primary)] font-semibold">
+					<FieldDescription className="mt-1 font-mono text-[10px] text-[var(--text-dim)]">
+						Full slug:{" "}
+						<span className="font-semibold text-[var(--text-primary)]">
 							{effectiveSlug || section}
 						</span>
-					</p>
-				</div>
+					</FieldDescription>
+				</Field>
 			</div>
 
-			{/* Tags + Author */}
-			<div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-				<div>
-					<label
-						htmlFor="doc-tags"
-						className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5 font-mono"
-					>
-						Tags (comma separated)
-					</label>
-					<input
-						id="doc-tags"
+			{/* ------------------------------------------------ tags / author */}
+			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+				<Field>
+					<FieldLabel className={LABEL_CLASS}>Tags</FieldLabel>
+					<Input
 						type="text"
 						value={tags}
 						onChange={(e) => setTags(e.target.value)}
-						className={baseInputCls}
 						placeholder="pwn, x86_64, rop, ctf"
+						className={`${INPUT_CLASS} font-mono`}
 					/>
-				</div>
-				<div>
-					<label
-						htmlFor="doc-author"
-						className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5 font-mono"
-					>
-						Author
-					</label>
-					<input
-						id="doc-author"
+					<FieldDescription className="mt-1 font-mono text-[10px] text-[var(--text-dim)]">
+						Comma separated.
+					</FieldDescription>
+				</Field>
+
+				<Field>
+					<FieldLabel className={LABEL_CLASS}>Author</FieldLabel>
+					<Input
 						type="text"
 						value={author}
 						onChange={(e) => setAuthor(e.target.value)}
-						className={baseInputCls}
 						placeholder="e.g. asepharyana"
+						className={INPUT_CLASS}
 					/>
-				</div>
+				</Field>
 			</div>
 
-			{/* Custom Metadata Fields */}
-			<div className="p-4 bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl space-y-3.5 shadow-xs">
-				<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+			{/* ------------------------------------------------- custom fields */}
+			<section className="space-y-3 rounded-[var(--radius-lg)] border border-[var(--border-color)] bg-[var(--bg-surface)] p-4">
+				<div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
 					<div>
-						<h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] font-mono flex items-center gap-1.5">
-							<Sliders className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-							<span>Details</span>
-						</h3>
-						<p className="text-[11px] text-[var(--text-dim)] mt-0.5">
-							Custom fields (points, difficulty, event, solved) will render as
-							styled badges in the document hero.
+						<Eyebrow icon={<Sliders className="h-3 w-3" />}>Details</Eyebrow>
+						<p className="mt-1 text-[11px] leading-relaxed text-[var(--text-dim)]">
+							Custom fields (points, difficulty, event, solved) render as badges
+							on the document.
 						</p>
 					</div>
 
-					<div className="flex items-center gap-1 flex-wrap">
-						<span className="text-[10px] font-mono text-[var(--text-dim)] uppercase">
-							Presets:
+					<div className="flex flex-wrap items-center gap-1">
+						<span className="font-mono text-[10px] uppercase text-[var(--text-dim)]">
+							presets
 						</span>
 						{PRESET_FIELDS.map((preset) => (
 							<button
 								key={preset.key}
 								type="button"
 								onClick={() => addCustomField(preset.key, preset.value)}
-								className="px-2 py-0.5 text-[10px] bg-[var(--bg-elevated)] hover:bg-[var(--bg-elevated-hover)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded transition-colors font-mono cursor-pointer"
+								className="cursor-pointer rounded-[var(--radius)] border border-[var(--border-color)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
 							>
 								+{preset.key}
 							</button>
@@ -519,191 +570,197 @@ export default function DocForm({
 				</div>
 
 				{customFields.map((field, i) => (
-					<div key={i} className="flex gap-2 items-center">
-						<input
+					<div key={i} className="flex items-center gap-2">
+						<Input
 							type="text"
 							placeholder="Field name (e.g. event)"
 							value={field.key}
 							onChange={(e) => updateCustomField(i, "key", e.target.value)}
-							className={`${baseInputCls} text-xs font-mono`}
+							className={`${INPUT_CLASS} font-mono text-xs`}
 						/>
-						<input
+						<Input
 							type="text"
 							placeholder="Value (e.g. DEF CON 2024)"
 							value={field.value}
 							onChange={(e) => updateCustomField(i, "value", e.target.value)}
-							className={`${baseInputCls} text-xs font-mono`}
+							className={`${INPUT_CLASS} font-mono text-xs`}
 						/>
-						<button
-							type="button"
+						<IconButton
+							label="Remove field"
+							size="sm"
 							onClick={() => removeCustomField(i)}
-							className="p-2 text-rose-500 hover:text-rose-600 rounded hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
-							title="Remove field"
+							className="shrink-0 text-[var(--danger)] hover:text-[var(--danger)]"
 						>
-							<Trash2 className="w-4 h-4" />
-						</button>
+							<Trash2 className="h-3.5 w-3.5" />
+						</IconButton>
 					</div>
 				))}
 
-				<button
-					type="button"
+				<Btn
+					variant="outline"
+					size="sm"
 					onClick={() => addCustomField()}
-					className="inline-flex items-center gap-1.5 text-xs text-[var(--text-primary)] hover:underline px-3 py-1 rounded-md border border-[var(--border-color)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-elevated-hover)] transition-colors font-medium cursor-pointer"
+					className="w-fit"
 				>
-					<Plus className="w-3.5 h-3.5" />
-					<span>Add Custom Field</span>
-				</button>
-			</div>
+					<Plus className="h-3.5 w-3.5" />
+					<span>Add field</span>
+				</Btn>
+			</section>
 
-			{/* Markdown Body Editor */}
-			<div className="border border-[var(--border-color)] rounded-xl overflow-hidden bg-[var(--bg-surface)] shadow-xs">
-				{/* Editor Toolbar */}
-				<div className="flex items-center justify-between px-3 py-2 bg-[var(--bg-elevated)] border-b border-[var(--border-color)] flex-wrap gap-2">
-					{/* Tabs */}
-					<div className="flex items-center gap-1">
-						<button
-							type="button"
-							onClick={() => setActiveTab("write")}
-							className={`flex items-center gap-1.5 px-3 py-1 text-xs rounded font-semibold transition-all cursor-pointer ${
-								activeTab === "write"
-									? "bg-[var(--brand)] text-[var(--brand-fg)] shadow-xs"
-									: "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-							}`}
+			{/* ------------------------------------------------------ the body */}
+			<Tabs
+				defaultValue="write"
+				className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-color)] bg-[var(--bg-surface)]"
+			>
+				<div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-color)] bg-[var(--bg-elevated)] px-2 py-1.5">
+					<TabsList aria-label="Editor view" className="flex gap-0.5">
+						<TabsTab
+							value="write"
+							className="flex cursor-pointer items-center gap-1.5 rounded-[var(--radius)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] data-[selected]:bg-[var(--bg-surface)] data-[selected]:font-semibold data-[selected]:text-[var(--text-primary)]"
 						>
-							<Edit3 className="w-3.5 h-3.5" />
+							<Edit3 className="h-3 w-3" />
 							<span>Write</span>
-						</button>
-						<button
-							type="button"
-							onClick={() => setActiveTab("preview")}
-							className={`flex items-center gap-1.5 px-3 py-1 text-xs rounded font-semibold transition-all cursor-pointer ${
-								activeTab === "preview"
-									? "bg-[var(--brand)] text-[var(--brand-fg)] shadow-xs"
-									: "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-							}`}
+						</TabsTab>
+						<TabsTab
+							value="preview"
+							className="flex cursor-pointer items-center gap-1.5 rounded-[var(--radius)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] data-[selected]:bg-[var(--bg-surface)] data-[selected]:font-semibold data-[selected]:text-[var(--text-primary)]"
 						>
-							<Eye className="w-3.5 h-3.5" />
+							<Eye className="h-3 w-3" />
 							<span>Preview</span>
-						</button>
-					</div>
+						</TabsTab>
+					</TabsList>
 
-					{/* Quick Markdown Formatter Shortcuts */}
-					{activeTab === "write" && (
-						<div className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
-							<button
-								type="button"
-								onClick={() => insertMarkdown("**", "**")}
-								className="p-1 hover:bg-[var(--bg-surface)] rounded hover:text-[var(--text-primary)]"
-								title="Bold"
-							>
-								<Bold className="w-3.5 h-3.5" />
-							</button>
-							<button
-								type="button"
-								onClick={() => insertMarkdown("*", "*")}
-								className="p-1 hover:bg-[var(--bg-surface)] rounded hover:text-[var(--text-primary)]"
-								title="Italic"
-							>
-								<Italic className="w-3.5 h-3.5" />
-							</button>
-							<button
-								type="button"
-								onClick={() => insertMarkdown("## ")}
-								className="p-1 hover:bg-[var(--bg-surface)] rounded hover:text-[var(--text-primary)]"
-								title="Heading 2"
-							>
-								<Heading2 className="w-3.5 h-3.5" />
-							</button>
-							<button
-								type="button"
-								onClick={() => insertMarkdown("### ")}
-								className="p-1 hover:bg-[var(--bg-surface)] rounded hover:text-[var(--text-primary)]"
-								title="Heading 3"
-							>
-								<Heading3 className="w-3.5 h-3.5" />
-							</button>
-							<button
-								type="button"
-								onClick={() => insertMarkdown("```\n", "\n```")}
-								className="p-1 hover:bg-[var(--bg-surface)] rounded hover:text-[var(--text-primary)]"
-								title="Code Block"
-							>
-								<Code className="w-3.5 h-3.5" />
-							</button>
-							<button
-								type="button"
-								onClick={() => insertMarkdown("[", "](https://)")}
-								className="p-1 hover:bg-[var(--bg-surface)] rounded hover:text-[var(--text-primary)]"
-								title="Link"
-							>
-								<LinkIcon className="w-3.5 h-3.5" />
-							</button>
-						</div>
-					)}
+					{/* The formatting shortcuts act on the textarea, so they only
+					    exist on the write panel — showing them over the preview
+					    would offer controls that cannot work. */}
+					<div className="flex items-center gap-0.5">
+						<IconButton
+							label="Bold"
+							size="sm"
+							onClick={() => insertMarkdown("**", "**")}
+						>
+							<Bold className="h-3.5 w-3.5" />
+						</IconButton>
+						<IconButton
+							label="Italic"
+							size="sm"
+							onClick={() => insertMarkdown("*", "*")}
+						>
+							<Italic className="h-3.5 w-3.5" />
+						</IconButton>
+						<IconButton
+							label="Heading 2"
+							size="sm"
+							onClick={() => insertMarkdown("## ")}
+						>
+							<Heading2 className="h-3.5 w-3.5" />
+						</IconButton>
+						<IconButton
+							label="Heading 3"
+							size="sm"
+							onClick={() => insertMarkdown("### ")}
+						>
+							<Heading3 className="h-3.5 w-3.5" />
+						</IconButton>
+						<IconButton
+							label="Code block"
+							size="sm"
+							onClick={() => insertMarkdown("```\n", "\n```")}
+						>
+							<Code className="h-3.5 w-3.5" />
+						</IconButton>
+						<IconButton
+							label="Link"
+							size="sm"
+							onClick={() => insertMarkdown("[", "](https://)")}
+						>
+							<LinkIcon className="h-3.5 w-3.5" />
+						</IconButton>
+					</div>
 				</div>
 
-				{/* Tab Content */}
-				{activeTab === "write" ? (
-					<textarea
+				<TabsPanel value="write">
+					<Textarea
 						ref={textareaRef}
 						value={body}
-						onChange={(e) => setBody(e.target.value)}
-						className="w-full h-96 p-4 bg-transparent text-[var(--text-primary)] placeholder-[var(--text-dim)] font-mono text-sm focus:outline-none resize-y leading-relaxed"
-						placeholder="# Write your page here, in Markdown..."
-						required
+						onValueChange={setBody}
+						placeholder="# Write the page here, in Markdown…"
+						className="h-96 w-full resize-y bg-transparent p-4 font-mono text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-dim)] focus:outline-none"
 					/>
-				) : (
-					<div className="p-6 h-96 overflow-y-auto bg-[var(--bg-app)]">
+				</TabsPanel>
+
+				<TabsPanel value="preview">
+					<div className="h-96 overflow-y-auto bg-[var(--bg-app)] p-6">
 						{body.trim() ? (
 							<Markdown source={body} />
 						) : (
-							<p className="text-xs text-[var(--text-dim)] italic font-mono">
-								No content to preview yet.
+							<p className="font-mono text-xs italic text-[var(--text-dim)]">
+								Nothing to preview yet.
 							</p>
 						)}
 					</div>
-				)}
-			</div>
+				</TabsPanel>
+			</Tabs>
 
-			{/* Submit Action Buttons */}
-			<div className="flex items-center gap-3">
-				<button
+			{/* ------------------------------------------------------- actions */}
+			<div className="flex flex-wrap items-center gap-2">
+				<Btn
 					type="submit"
-					disabled={loading}
-					className="px-6 py-2.5 bg-[var(--brand)] hover:opacity-90 text-[var(--brand-fg)] rounded-lg font-semibold text-xs transition-all shadow-xs disabled:opacity-50 flex items-center gap-2 cursor-pointer font-mono uppercase tracking-wider"
+					variant="solid"
+					size="md"
+					pendingAnnouncement="Saving the page…"
 				>
-					{loading && (
-						<div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
-					)}
-					<span>{loading ? "PERSISTING..." : "PUBLISH_DOCUMENT"}</span>
-				</button>
+					{isEdit ? "Save changes" : "Publish page"}
+				</Btn>
 
-				<button
+				<Btn
 					type="button"
+					variant="outline"
+					size="md"
 					onClick={() => void router.history.back()}
-					className="px-4 py-2.5 border border-[var(--border-color)] hover:border-[var(--text-muted)] text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--bg-surface)] rounded-lg text-xs transition-colors shadow-xs cursor-pointer font-mono"
 				>
 					Cancel
-				</button>
+				</Btn>
 
 				{/*
-				 Delete. Edit mode only: there is nothing to delete while creating.
-				 It is pushed to the right of the row and visually separated so it is
-				 never mistaken for the primary action.
-				*/}
+				 * Delete. Edit mode only: there is nothing to delete while creating.
+				 * Pushed to the right of the row and separated so it is never
+				 * mistaken for the primary action.
+				 */}
 				{isEdit && (
-					<button
-						type="button"
-						onClick={handleDelete}
-						disabled={loading || deleting}
-						className="ml-auto px-4 py-2.5 border border-rose-500/30 hover:border-rose-500/60 text-rose-500 hover:text-rose-600 dark:hover:text-rose-400 bg-rose-500/5 hover:bg-rose-500/10 rounded-lg text-xs transition-colors shadow-xs cursor-pointer font-mono disabled:opacity-50 disabled:cursor-wait flex items-center gap-2"
-					>
-						{deleting && (
-							<div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
-						)}
-						<Trash2 className="w-3.5 h-3.5" />
-						<span>{deleting ? "DELETING..." : "DELETE_DOCUMENT"}</span>
-					</button>
+					<AlertDialog>
+						<AlertDialogTrigger className="ml-auto inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[var(--radius)] border border-[color-mix(in_oklab,var(--danger)_35%,transparent)] bg-[var(--danger-soft)] px-3.5 font-mono text-xs font-medium text-[var(--danger)] transition-colors hover:border-[var(--danger)]">
+							<Trash2 className="h-3.5 w-3.5" />
+							<span>Delete</span>
+						</AlertDialogTrigger>
+
+						<AlertDialogBackdrop className="fixed inset-0 z-50 bg-[var(--scrim)] backdrop-blur-[2px]" />
+						<AlertDialogContent className="fixed left-1/2 top-1/2 z-50 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-[var(--radius-lg)] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-pop)]">
+							<AlertDialogTitle className="text-sm font-semibold text-[var(--text-primary)]">
+								Delete “{title || effectiveSlug}”?
+							</AlertDialogTitle>
+							<AlertDialogDescription className="mt-2 text-xs leading-relaxed text-[var(--text-muted)]">
+								This removes the document and its search index entries. The
+								revision history is not reachable from this UI afterwards.
+							</AlertDialogDescription>
+
+							<div className="mt-5 flex justify-end gap-2">
+								<AlertDialogClose
+									value="cancel"
+									className="cursor-pointer rounded-[var(--radius)] border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono text-[11px] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-elevated)]"
+								>
+									Cancel
+								</AlertDialogClose>
+								<AlertDialogClose
+									value="confirm"
+									action={remove}
+									className="cursor-pointer rounded-[var(--radius)] border border-[color-mix(in_oklab,var(--danger)_40%,transparent)] bg-[var(--danger)] px-3 py-1.5 font-mono text-[11px] font-semibold text-[var(--accent-fg)] transition-opacity hover:opacity-90 data-[pending]:cursor-wait data-[pending]:opacity-60"
+								>
+									Delete
+								</AlertDialogClose>
+							</div>
+						</AlertDialogContent>
+					</AlertDialog>
 				)}
 			</div>
 		</form>

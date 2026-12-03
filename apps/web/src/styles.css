@@ -8,31 +8,40 @@
  * ## WHY theme.css IS IMPORTED HERE
  *
  * The design tokens, prose rules, syntax-highlighting classes and the print
- * stylesheet live in ./theme.css. They used to live in the Next app's
- * app/globals.css, which was deleted with the Next tree — leaving this file as a
- * 13-line Tailwind entry and the SPA with NO design tokens at all. Every
- * component styles itself with `bg-[var(--bg-surface)]`-style utilities, so the
- * built stylesheet contained zero definitions for `--brand` or `--bg-app` and
- * every one of those classes resolved to nothing. See the header of theme.css.
+ * stylesheet live in ./theme.css. Every component styles itself with
+ * `bg-[var(--bg-surface)]`-style utilities, so the built stylesheet needs those
+ * token definitions present or every one of those classes resolves to nothing.
  *
  * The import is plain CSS and Tailwind inlines it during the same pass, so the
  * `@theme inline` block in that file is compiled exactly as if it were written
  * here — which is required, because `@theme` is a Tailwind at-rule and a browser
  * would drop it.
  *
- * ORDER: `@import "./theme.css"` MUST come before `@plugin`. Per the CSS spec
- * every `@import` has to precede all other at-rules, and a browser silently
- * DROPS one that does not — so theme.css would have loaded in dev (where Vite
- * inlines it at build time) and vanished in a browser that received the import
- * unresolved. Biome flags the misordering as `noInvalidPositionAtImportRule`,
- * which is how this was caught. `@plugin` is not an `@import`, so the typography
- * plugin stays below.
+ * ORDER, all three parts load-bearing:
  *
- * The theme file is plain CSS and Tailwind inlines it during the same pass, so
- * the `@theme inline` block in it is compiled exactly as if it were written
- * here — which is required, because `@theme` is a Tailwind at-rule and a browser
- * would drop it.
+ *   1. `@layer ui-sdk;` comes FIRST and alone. A bare layer statement only
+ *      fixes the layer's position in the cascade; it emits no rules. Declaring
+ *      it before Tailwind's own `@layer theme, base, components, utilities`
+ *      statement makes ui-sdk the LOWEST-priority layer, which is exactly what
+ *      an unstyled-parts library wants: its default button chrome, popup
+ *      positioning and scrollbar sizing lose to every Tailwind utility a
+ *      component passes in `className`. Declared after Tailwind it would win
+ *      instead, and `className="h-9 px-3"` on a Button would do nothing.
+ *
+ *   2. `@import "@ui-sdk/core/web.css"` is the library's own stylesheet. It is
+ *      NOT optional: the parts are unstyled by design, but popups (dialog,
+ *      popover, tooltip, menu, drawer) get their `position: fixed` anchoring
+ *      from this file. Without it every popup renders in document flow at the
+ *      bottom of the page.
+ *
+ *   3. `@import "./theme.css"` and then `@plugin`. Per the CSS spec every
+ *      `@import` has to precede all other at-rules, and a browser silently
+ *      DROPS one that does not. `@plugin` is not an `@import`, so the typography
+ *      plugin stays below both.
  */
+@layer ui-sdk;
+
 @import "tailwindcss";
+@import "@ui-sdk/core/web.css";
 @import "./theme.css";
 @plugin "@tailwindcss/typography";

@@ -22,8 +22,9 @@
 
 import type { ExportData } from "@mcpedia/types"
 import { ArrowLeft, FileText } from "lucide-react"
+import { Empty, LinkButton } from "#/components/ui"
+import { fetchExportData } from "#/lib/api"
 import PdfExportView from "../components/PdfExportView"
-import { fetchExportData } from "../lib/orpc"
 import {
 	type ExportPdfRequest,
 	type ExportPdfSearch,
@@ -110,44 +111,35 @@ export function ExportPdfPage(props: {
 	return <PdfExportView exportData={exportData} backHref={request.backHref} />
 }
 
-/** The "nothing matched" panel. Ported from the Next page's early return. */
+/**
+ * The "nothing matched" panel.
+ *
+ * An empty state, not an error: the request was well formed and the API
+ * answered, there is simply nothing under that scope. It therefore does NOT use
+ * the danger tone — that is reserved for a failure the reader should act on.
+ */
 function ExportEmptyState({
 	request,
 }: {
 	request: ReturnType<typeof resolveExportRequest>
 }) {
 	return (
-		<div className="py-16 text-center space-y-4 max-w-lg mx-auto bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-3xl p-8 shadow-sm">
-			<div className="w-14 h-14 rounded-2xl bg-[var(--bg-elevated)] text-[var(--text-dim)] flex items-center justify-center mx-auto">
-				<FileText className="w-7 h-7" />
-			</div>
-			<h1 className="text-2xl font-bold text-[var(--text-primary)]">
-				No Documents Found for Export
-			</h1>
-			<p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
-				Could not find any published documents matching the path{" "}
-				<code className="text-[var(--brand)] dark:text-[var(--accent)] font-mono font-semibold">
-					{request.scopeLabel}
-				</code>
-				.
-			</p>
-			<div className="pt-4">
-				{/*
-				 A plain <a>, not TanStack's <Link to="/">. The destination routes
-				 are owned by other port groups and do not exist in this tree yet,
-				 and TanStack types `to` against the registered tree — so a Link
-				 here would fail typecheck until every group is merged. A full
-				 page load to "/" is correct in the interim and is upgraded to a
-				 Link when the index route lands. Same reasoning in dashboard.tsx.
-				*/}
-				<a
-					href={request.backHref || "/"}
-					className="inline-flex items-center gap-1.5 px-4 py-2 bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-semibold rounded-xl shadow-md shadow-[var(--brand)]/20 transition-all"
-				>
-					<ArrowLeft className="w-3.5 h-3.5" />
+		<Empty
+			icon={<FileText className="h-5 w-5" />}
+			title="Nothing to export"
+			description={`No published pages matched ${request.scopeLabel}.`}
+			action={
+				/*
+				 * A plain <a>, not TanStack's <Link to="/">. TanStack types `to`
+				 * against the registered tree, and a full page load to "/" is
+				 * correct here anyway: the reader arrived from a deep link and
+				 * expects the shell to reset. Same reasoning in dashboard.tsx.
+				 */
+				<LinkButton href={request.backHref || "/"} variant="solid" size="sm">
+					<ArrowLeft className="h-3.5 w-3.5" />
 					<span>Back to the wiki</span>
-				</a>
-			</div>
-		</div>
+				</LinkButton>
+			}
+		/>
 	)
 }

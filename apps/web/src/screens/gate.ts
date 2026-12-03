@@ -1,4 +1,4 @@
-import type { MeResponse } from "../lib/api-client"
+import type { MeResponse } from "../lib/api"
 
 /**
  * The auth gate decision, in one place.

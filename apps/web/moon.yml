@@ -10,6 +10,12 @@
 
 $schema: 'https://moonrepo.dev/schemas/moon-project.json'
 
+# 'db' and 'queue' used to be listed here. They are not dependencies of this
+# package any more: nothing under src/ imports either one, and the build guard
+# in src/build/no-server-imports.ts denies them by NAME — `rejectionReason`
+# matches a string against an allow-list and never resolves the package, so it
+# needs no installed dependency to assert against. The edges were carrying two
+# workspace builds through every web task for nothing.
 dependsOn:
   # 'api' is a TYPE-ONLY edge: lib/orpc-client.ts imports `AppRouter` from
   # @mcpedia/api. A type-only import still has to typecheck, so web cannot be
@@ -18,11 +24,6 @@ dependsOn:
   - 'api'
   - 'config'
   - 'core'
-  # 'db' is declared because build/no-server-imports.ts and its test NAME
-  # @mcpedia/db as a package the browser bundle must never resolve. The
-  # dependency is what lets that test assert against the real package name.
-  - 'db'
-  - 'queue'
   - 'types'
 
 tasks:

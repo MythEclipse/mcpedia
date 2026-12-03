@@ -34,7 +34,7 @@
  * output, which is the boundary.
  */
 import { describe, expect, it } from "vitest"
-import type { SectionInfo } from "./api-client"
+import type { SectionInfo } from "./api"
 import { paletteSectionsFrom } from "./sections"
 
 /** The label a registry row carries — nothing in the source names it. */

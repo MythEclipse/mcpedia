@@ -1,28 +1,30 @@
 /**
  * Live queue status, polled.
  *
- * Ported from apps/web/app/components/QueueBadge.tsx. Behaviour is preserved
- * deliberately, including the two things that are not obvious:
+ * ## WHY THERE ARE STILL TWO COMPONENTS
  *
- *   - `QueueStrip` (the dashboard's five-chip strip) lives in the SAME file as
- *     the badge on the Next side and was exported alongside it. The dashboard
- *     imported it from app/dashboard/QueueStrip.tsx, which was a near-duplicate
- *     that did NOT gate the delayed chip on `data.delayed` and DID always show
- *     all five chips in a fixed order. Both are kept, as two functions, because
- *     "preserve existing behaviour" means the dashboard strip keeps hiding the
- *     delayed chip when it is zero — merging the two would have silently changed
- *     the dashboard.
+ * `QueueStrip` (the dashboard's chip strip) and `QueueBadge` (the one-line
+ * summary) came from two different files on the Next side and behaved
+ * differently: the strip always shows all five chips in a fixed order and hides
+ * the delayed one at zero; the badge collapses to "index idle" when there is no
+ * work at all. Merging them would silently change the dashboard, so they stay
+ * two functions over one hook.
  *
- *   - `role="status"` / `aria-live="polite"` are kept on both so a screen
- *     reader announces polling updates instead of silently mutating the page.
+ * ## WHY `role="status"` IS ON BOTH
  *
- * The fetch is now `useQueueCounts` from lib/queries, so the polling lives in
- * the same place as every other read and SWR is gone from the app entirely.
- * The failure mode this component cares about is unchanged: with `retry: false`
- * and the API returning zeroed counters when Redis is down, the badge settles on
- * "index idle" instead of spinning forever.
+ * These update on a timer. Without a live region a screen reader user has no way
+ * to learn that a job finished; the page just changes. `aria-live="polite"` on
+ * the wrapper is what turns a poll into an announcement.
+ *
+ * ## THE FAILURE MODE THIS DESIGNED FOR
+ *
+ * The query runs with `retry: false`, and the API returns zeroed counters when
+ * Redis is down. So the badge settles on "idle" rather than spinning forever —
+ * a wrong-but-quiet reading is better here than an eternal spinner, because the
+ * index genuinely cannot make progress while its queue is unreachable.
  */
 import { AlertTriangle, CheckCircle2, Clock, Hourglass } from "lucide-react"
+import { Chip } from "#/components/ui"
 import { useQueueCounts } from "#/lib/queries"
 
 export function QueueBadge() {
@@ -30,9 +32,10 @@ export function QueueBadge() {
 
 	if (isLoading) {
 		return (
-			<span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-dim)] bg-[var(--bg-elevated)] border border-[var(--border-color)] px-2.5 py-1 rounded">
-				<Hourglass className="w-3 h-3 animate-spin" /> queue…
-			</span>
+			<Chip tone="neutral">
+				<Hourglass className="h-3 w-3 animate-spin" />
+				queue…
+			</Chip>
 		)
 	}
 
@@ -43,33 +46,31 @@ export function QueueBadge() {
 
 	if (!hasWork) {
 		return (
-			<span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded">
-				<CheckCircle2 className="w-3 h-3" /> index idle
-			</span>
+			<Chip tone="ok">
+				<CheckCircle2 className="h-3 w-3" />
+				index idle
+			</Chip>
 		)
 	}
 
 	return (
 		<span
-			className={`inline-flex items-center gap-1.5 text-[11px] font-mono px-2.5 py-1 rounded border ${
-				data.failed > 0
-					? "text-amber-700 dark:text-amber-400 bg-amber-500/10 border-amber-500/30"
-					: "text-[var(--text-secondary)] bg-[var(--bg-elevated)] border-[var(--border-color)]"
-			}`}
-			title={`waiting:${data.waiting} active:${data.active} delayed:${data.delayed} failed:${data.failed}`}
 			role="status"
 			aria-live="polite"
+			title={`waiting:${data.waiting} active:${data.active} delayed:${data.delayed} failed:${data.failed}`}
 		>
-			{data.failed > 0 ? (
-				<AlertTriangle className="w-3 h-3" />
-			) : (
-				<Clock className="w-3 h-3" />
-			)}
-			<span>
-				q:{data.waiting}w · {data.active}a
-				{data.delayed ? ` · ${data.delayed}d` : ""}
-				{data.failed ? ` · ${data.failed} ✕` : ""}
-			</span>
+			<Chip tone={data.failed > 0 ? "warn" : "neutral"}>
+				{data.failed > 0 ? (
+					<AlertTriangle className="h-3 w-3" />
+				) : (
+					<Clock className="h-3 w-3" />
+				)}
+				<span>
+					q:{data.waiting}w · {data.active}a
+					{data.delayed ? ` · ${data.delayed}d` : ""}
+					{data.failed ? ` · ${data.failed}✕` : ""}
+				</span>
+			</Chip>
 		</span>
 	)
 }
@@ -77,61 +78,46 @@ export function QueueBadge() {
 /**
  * The dashboard's queue strip — five chips, fixed order, delayed hidden at zero.
  *
- * Kept distinct from QueueBadge on purpose: see the note at the top of the file.
+ * Renders nothing until the first poll succeeds: the old page did
+ * `if (!data) return null`, so the dashboard never reserved space for a strip
+ * that has not loaded.
  */
 export function QueueStrip() {
-	// Same hook as the badge, so one cache entry and one poller serve both. The
-	// Next version gave the strip a faster 6s interval; see useQueueCounts for why
-	// that is now a single constant rather than two schedules.
 	const { data } = useQueueCounts()
 
 	if (!data) return null
 
-	const items: { label: string; value: number; tone: string }[] = [
-		{ label: "waiting", value: data.waiting, tone: "text-[var(--text-muted)]" },
-		{
-			label: "active",
-			value: data.active,
-			tone: "text-sky-600 dark:text-sky-400",
-		},
-		// Present only when non-zero. This is the dashboard strip's one
-		// behavioural difference from the badge's inline summary.
+	const items: {
+		label: string
+		value: number
+		tone: "neutral" | "info" | "ok" | "warn"
+	}[] = [
+		{ label: "waiting", value: data.waiting, tone: "neutral" },
+		{ label: "active", value: data.active, tone: "info" },
+		// Present only when non-zero. This is the strip's one behavioural
+		// difference from the badge's inline summary.
 		...(data.delayed
-			? [
-					{
-						label: "delayed",
-						value: data.delayed,
-						tone: "text-[var(--text-muted)]",
-					},
-				]
+			? [{ label: "delayed", value: data.delayed, tone: "neutral" as const }]
 			: []),
 		{
 			label: "failed",
 			value: data.failed,
-			tone: data.failed
-				? "text-amber-600 dark:text-amber-400"
-				: "text-[var(--text-dim)]",
+			tone: data.failed ? ("warn" as const) : ("neutral" as const),
 		},
-		{
-			label: "completed",
-			value: data.completed,
-			tone: "text-emerald-600 dark:text-emerald-400",
-		},
+		{ label: "completed", value: data.completed, tone: "ok" },
 	]
 
 	return (
 		<div
-			className="flex flex-wrap gap-2 text-[11px] font-mono"
 			role="status"
 			aria-live="polite"
+			className="flex flex-wrap items-center gap-1.5"
 		>
 			{items.map((it) => (
-				<span
-					key={it.label}
-					className={`px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-color)] ${it.tone}`}
-				>
-					{it.label}: <strong>{it.value}</strong>
-				</span>
+				<Chip key={it.label} tone={it.tone}>
+					<span className="text-[var(--text-dim)]">{it.label}</span>
+					<strong className="font-semibold">{it.value}</strong>
+				</Chip>
 			))}
 		</div>
 	)

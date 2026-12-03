@@ -53,10 +53,12 @@ const ASSETS = join(DIST, "assets")
 /**
  * Projects whose sources can end up in the web bundle.
  *
- * web itself plus everything it depends on per apps/web/moon.yml. `db` is in
- * that list there but contributes no runtime code to the browser (the guard in
- * src/build/no-server-imports.ts exists precisely to enforce that), so it is
- * omitted here — including it would only add false staleness signals.
+ * web itself plus the workspace packages it actually imports at runtime:
+ * core (export helpers + docx), types (type-only, erased but still checked),
+ * and config (sections). `db` and `queue` are not listed — apps/web no longer
+ * declares either as a dependency, and the guard in
+ * src/build/no-server-imports.ts exists precisely to keep them out of the
+ * browser bundle. Naming them here would only add false staleness signals.
  */
 const CONTRIBUTING = [
 	join(WEB, "src"),
@@ -65,7 +67,6 @@ const CONTRIBUTING = [
 	join(WEB, "..", "..", "packages", "core", "src"),
 	join(WEB, "..", "..", "packages", "types", "src"),
 	join(WEB, "..", "..", "packages", "config", "src"),
-	join(WEB, "..", "..", "packages", "queue", "src"),
 ]
 
 /** Newest mtime under a path, files only. Epoch ms. */

@@ -1,6 +1,7 @@
 import { Plus } from "lucide-react"
 import { useEffect, useState } from "react"
-import { fetchFolderInfo } from "../lib/api-client"
+import { Eyebrow } from "#/components/ui"
+import { fetchFolderInfo } from "../lib/api"
 import { useDocumentQuery } from "../lib/queries"
 import { DEFAULT_SECTION } from "../lib/sections"
 import DocForm from "./doc-form"
@@ -90,43 +91,50 @@ export default function CreatePage({ sectionIds, editSlug }: CreatePageProps) {
 	if (isEdit && isPending) {
 		return (
 			<div
-				className="flex items-center justify-center gap-3 py-16 text-[var(--text-muted)] text-xs font-mono"
 				role="status"
 				aria-live="polite"
+				className="flex items-center justify-center gap-2.5 py-20 font-mono text-[11px] text-[var(--text-muted)]"
 			>
-				<div className="w-4 h-4 border-2 border-[var(--text-muted)] border-t-transparent rounded-full animate-spin" />
-				<span>Loading document…</span>
+				<span
+					aria-hidden
+					className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[var(--text-muted)] border-t-transparent"
+				/>
+				<span>Loading page…</span>
 			</div>
 		)
 	}
 
 	return (
-		<div className="space-y-6">
-			{/* Header */}
-			<div className="flex items-center justify-between pb-4 border-b border-[var(--border-color)]">
-				<div className="flex items-center gap-3.5">
-					<div className="w-11 h-11 rounded-2xl bg-[var(--brand)]/15 border border-[var(--brand)]/30 flex items-center justify-center text-[var(--brand)] dark:text-[var(--accent)]">
-						<Plus className="w-6 h-6" />
-					</div>
-					<div>
-						<h1 className="text-2xl sm:text-3xl font-extrabold text-[var(--text-primary)] tracking-tight">
-							{isEdit ? "Edit page" : "New page"}
-						</h1>
-						<p className="text-xs text-[var(--text-muted)] mt-0.5 font-mono">
-							{isEdit ? (
-								<>
-									Editing <code>{editSlug}</code>. Saving appends a revision.
-								</>
-							) : (
-								<>
-									Saves the page and keeps every previous version in its
-									history.
-								</>
-							)}
-						</p>
-					</div>
+		<div className="space-y-8">
+			<header className="border-b border-[var(--border-color)] pb-5">
+				<div className="mb-2 flex items-center gap-2.5">
+					<span
+						aria-hidden
+						className="flex h-9 w-9 items-center justify-center rounded-[var(--radius)] border border-[var(--border-color)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+					>
+						<Plus className="h-4 w-4" />
+					</span>
+					<Eyebrow as="div" className="text-[var(--text-dim)]">
+						{isEdit ? "Editing" : "Composing"}
+					</Eyebrow>
 				</div>
-			</div>
+
+				<h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+					{isEdit ? "Edit page" : "New page"}
+				</h1>
+
+				<p className="mt-1.5 font-mono text-[11px] leading-relaxed text-[var(--text-muted)]">
+					{isEdit ? (
+						<>
+							<span className="text-[var(--text-dim)]">{editSlug}</span>
+							<span className="mx-1.5">·</span>
+							saving appends a revision
+						</>
+					) : (
+						"saving keeps every previous version in the page's history"
+					)}
+				</p>
+			</header>
 
 			<DocForm
 				mode={isEdit ? "edit" : "create"}
@@ -157,7 +165,7 @@ export default function CreatePage({ sectionIds, editSlug }: CreatePageProps) {
  * Folder names for one section, fetched on demand.
  *
  * A failed fetch leaves the list empty rather than raising: the parent-folder
- * select defaults to "(Root of section)" and the form works without it, so a
+ * select defaults to "(root of section)" and the form works without it, so a
  * folderInfo hiccup must not block creating a document at the section root.
  */
 function useFoldersFor(section: string): string[] {

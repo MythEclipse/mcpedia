@@ -1,16 +1,34 @@
-"use client"
-
-import {
-	Check,
-	Copy,
-	Edit3,
-	FileDown,
-	FileText,
-	Loader2,
-	Share2,
-} from "lucide-react"
+/**
+ * The document toolbar: copy, share, export, edit.
+ *
+ * ## WHY THE COPY BUTTONS GO THROUGH THE CLIPBOARD API AND REPORT BACK
+ *
+ * `navigator.clipboard.writeText` resolves whether or not the write was
+ * permitted in some browsers, and rejects in others (an insecure origin, a
+ * denied permission). A button that shows "Copied" optimistically therefore lies
+ * in exactly the case the reader cares about. Each handler awaits the write and
+ * only then flips its own label — and the two labels are separate pieces of
+ * state, because a reader can copy the markdown and then the link.
+ *
+ * ## WHY THE .docx BUTTON CARRIES ITS OWN WORKING STATE
+ *
+ * It builds the file in the tab: a dynamic import plus the OpenXML build is not
+ * instant on a long document. `Btn`'s own `pending` support cannot help here
+ * because the action is fired from `onClick` rather than returned as a Promise
+ * — see the note on `downloadDocumentDocx` below. Without a visible working
+ * state a slow click looks exactly like a broken one.
+ *
+ * ## WHY THE EDIT LINK IS A PLAIN ANCHOR
+ *
+ * Editing is a write surface and lives on the /create route group, whose
+ * `beforeLoad` owns the gate. `/login?redirect=` is a different route group and
+ * a plain query string, so a TanStack `Link` would add typing constraints for
+ * no benefit.
+ */
+import { Check, Copy, Edit3, FileDown, FileText, Share2 } from "lucide-react"
 import { useState } from "react"
 import { DocLink } from "#/components/DocLink"
+import { Btn, LinkButton } from "#/components/ui"
 import { downloadDocumentDocx } from "#/lib/export-docx"
 import { exportFilename } from "#/lib/export-filename"
 
@@ -29,43 +47,29 @@ export default function DocActions({
 	body,
 	canEdit,
 }: DocActionsProps) {
-	const [copiedMd, setCopiedMd] = useState(false)
-	const [copiedLink, setCopiedLink] = useState(false)
+	const [copied, setCopied] = useState<"markdown" | "link" | null>(null)
 	const [docxState, setDocxState] = useState<"idle" | "working" | "error">(
 		"idle",
 	)
 
-	function handleCopyMarkdown() {
-		navigator.clipboard.writeText(body)
-		setCopiedMd(true)
-		setTimeout(() => setCopiedMd(false), 2000)
-	}
-
-	function handleCopyLink() {
-		navigator.clipboard.writeText(window.location.href)
-		setCopiedLink(true)
-		setTimeout(() => setCopiedLink(false), 2000)
-	}
-
 	/**
-	 * Build the .docx in the browser and download it.
+	 * Write to the clipboard, then report.
 	 *
-	 * ## WHY THIS IS NOT A LINK ANY MORE
-	 *
-	 * It was `<a href="/api/export?path=...&format=docx">`, pointing at the Next
-	 * app's route handler. That route was deleted with the Next tree, so the URL
-	 * fell through to the SPA's catch-all and the browser saved an HTML page —
-	 * reported as a successful download, with no error anywhere. The export
-	 * toolbar's equivalent button was disabled with a title blaming the Next app.
-	 *
-	 * Both are now one client-side build. See lib/export-docx.ts for why the docx
-	 * package works in a browser, and why the import behind it is dynamic.
-	 *
-	 * The button carries its own working state because the dynamic import plus
-	 * the OpenXML build is not instant on a large document: without it, a slow
-	 * click looks exactly like a broken one.
+	 * The catch is not decorative: on a plain-http origin `writeText` rejects
+	 * outright, and swallowing that would show "Copied" for a copy that never
+	 * happened. A failure leaves the label unchanged, which is the honest answer.
 	 */
-	async function handleDownloadDocx() {
+	async function copy(text: string, which: "markdown" | "link") {
+		try {
+			await navigator.clipboard.writeText(text)
+			setCopied(which)
+			setTimeout(() => setCopied(null), 2000)
+		} catch {
+			setCopied(null)
+		}
+	}
+
+	async function downloadDocx() {
 		setDocxState("working")
 		try {
 			await downloadDocumentDocx(
@@ -77,110 +81,103 @@ export default function DocActions({
 			// A failure here is a build problem (an out-of-memory tab, a busted
 			// chunk), not a network one, so there is nothing to retry against.
 			// Surfacing it on the button keeps the message next to the control
-			// that caused it rather than in a console nobody is watching.
+			// that caused it.
 			setDocxState("error")
 			setTimeout(() => setDocxState("idle"), 3000)
 		}
 	}
 
 	return (
-		<div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-			{/* Copy Raw Markdown */}
-			<button
-				onClick={handleCopyMarkdown}
-				type="button"
+		<div className="flex shrink-0 flex-wrap items-center gap-1.5">
+			<Btn
+				variant="ghost"
+				size="sm"
+				onClick={() => void copy(body, "markdown")}
 				title="Copy raw markdown content"
-				className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-md transition-colors shadow-xs cursor-pointer"
 			>
-				{copiedMd ? (
+				{copied === "markdown" ? (
 					<>
-						<Check className="w-3.5 h-3.5 text-emerald-500" />
-						<span className="text-emerald-500 font-medium">Copied</span>
+						<Check className="h-3.5 w-3.5 text-[var(--ok)]" />
+						<span className="text-[var(--ok)]">Copied</span>
 					</>
 				) : (
 					<>
-						<Copy className="w-3.5 h-3.5" />
-						<span>Raw MD</span>
+						<Copy className="h-3.5 w-3.5" />
+						<span>Markdown</span>
 					</>
 				)}
-			</button>
+			</Btn>
 
-			{/* Copy Share Link */}
-			<button
-				onClick={handleCopyLink}
-				type="button"
-				title="Copy link to document"
-				className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-md transition-colors shadow-xs cursor-pointer"
+			<Btn
+				variant="ghost"
+				size="sm"
+				onClick={() => void copy(window.location.href, "link")}
+				title="Copy link to this page"
 			>
-				{copiedLink ? (
+				{copied === "link" ? (
 					<>
-						<Check className="w-3.5 h-3.5 text-emerald-500" />
-						<span className="text-emerald-500 font-medium">Copied</span>
+						<Check className="h-3.5 w-3.5 text-[var(--ok)]" />
+						<span className="text-[var(--ok)]">Copied</span>
 					</>
 				) : (
 					<>
-						<Share2 className="w-3.5 h-3.5" />
-						<span>Share</span>
+						<Share2 className="h-3.5 w-3.5" />
+						<span>Link</span>
 					</>
 				)}
-			</button>
+			</Btn>
 
-			{/* Export PDF. The `/export` suffix is part of the slug the SPA route
-			    recognises (src/routes/document.tsx handles it), so this is a normal
-			    doc link rather than a special case. */}
+			{/* The `/export` suffix is part of the slug the SPA route recognises
+			    (routes/document.tsx handles it), so this is a normal doc link. */}
 			<DocLink
 				to={`${slug}/export`}
-				title="Export document to publication-grade PDF"
-				className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-md transition-colors shadow-xs"
+				title="Export this page to a printable PDF"
+				className="inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius)] border border-transparent bg-transparent px-2.5 font-mono text-[11px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
 			>
-				<FileDown className="w-3.5 h-3.5" />
+				<FileDown className="h-3.5 w-3.5" />
 				<span>PDF</span>
 			</DocLink>
 
-			{/* Export Word (.docx) — built in the browser; see handleDownloadDocx. */}
-			<button
-				onClick={handleDownloadDocx}
-				type="button"
+			<Btn
+				variant="ghost"
+				size="sm"
+				onClick={() => void downloadDocx()}
 				disabled={docxState === "working"}
-				title="Download editable Microsoft Word (.docx) file"
-				className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-md transition-colors shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+				title="Download an editable Word file"
 			>
 				{docxState === "working" ? (
 					<>
-						<Loader2 className="w-3.5 h-3.5 animate-spin" />
+						<span
+							aria-hidden
+							className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent"
+						/>
 						<span>Building…</span>
 					</>
 				) : docxState === "error" ? (
 					<>
-						<FileText className="w-3.5 h-3.5 text-rose-500" />
-						<span className="text-rose-500 font-medium">Failed</span>
+						<FileText className="h-3.5 w-3.5 text-[var(--danger)]" />
+						<span className="text-[var(--danger)]">Failed</span>
 					</>
 				) : (
 					<>
-						<FileText className="w-3.5 h-3.5" />
-						<span>Word (.docx)</span>
+						<FileText className="h-3.5 w-3.5" />
+						<span>Word</span>
 					</>
 				)}
-			</button>
+			</Btn>
 
-			{/*
-			 Edit Link. Editing is a write surface and lives on the /create group,
-			 not on this read-only route: `canEdit` is false here, so this always
-			 lands on /login. Kept as a plain anchor rather than a TanStack Link
-			 because /login is a different route group and the redirect parameter
-			 is a plain query string.
-			*/}
-			<a
+			<LinkButton
 				href={
 					canEdit
 						? `/create?slug=${encodeURIComponent(slug)}`
 						: `/login?redirect=/${slug}`
 				}
-				className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-[var(--bg-elevated)] hover:bg-[var(--bg-elevated-hover)] border border-[var(--border-color)] text-[var(--text-primary)] rounded-md transition-colors font-medium shadow-xs"
+				variant="outline"
+				size="sm"
 			>
-				<Edit3 className="w-3.5 h-3.5" />
+				<Edit3 className="h-3.5 w-3.5" />
 				<span>Edit</span>
-			</a>
+			</LinkButton>
 		</div>
 	)
 }

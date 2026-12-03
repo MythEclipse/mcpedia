@@ -1,71 +1,94 @@
 /**
  * The app shell: header, sidebar, footer.
  *
- * Same structure as the Next root layout, minus the three things that only
- * exist because of Next. The `<html>`/`<head>`/`<body>` tags are in
- * index.html now, the theme bootstrap script moved there too (it has to run
- * before first paint to avoid a flash), and there is no <SWRProvider> — the
- * query client is created once in main.tsx.
+ * ## THE COLUMN
  *
- * THE FOOTER IS CONTENT-SHAPED, NOT INFRA-SHAPED. It used to render a status
- * ribbon — the database engine, the search backend's product name and a
- * service port — and link to the operations dashboard. That is the deployment
- * describing itself to a reader who came for the content, so it is gone; what
- * remains is the site name, what the site is, and links to the two ways of
- * reading it. The dashboard route itself still exists for the operator (see
- * routes/dashboard.tsx); it is simply not advertised here any more.
+ * Header 56px, then a 288px sidebar that is its own scroll container and sticks
+ * below the header, then the reading column. The column is capped at 4xl and
+ * widens to 5xl on very wide screens — a line of prose is unreadable past about
+ * 80 characters, and the TOC rail on a document page lives OUTSIDE that cap, so
+ * widening the window adds margin rather than longer lines.
+ *
+ * ## WHY THE SIDEBAR SCROLLS INDEPENDENTLY
+ *
+ * `h-[calc(100vh-3.5rem)]` plus its own `overflow-y-auto`: with the header
+ * sticky and the page body scrolling, a long sidebar would otherwise scroll away
+ * and a reader three screens into a document would have no navigation. The
+ * `no-print` class is what keeps all of this out of the PDF.
+ *
+ * ## THE FOOTER IS CONTENT-SHAPED
+ *
+ * It names the site, says what it is, and links to the two ways of reading it.
+ * It used to render a status ribbon — database engine, search backend product
+ * name, a service port — which is the deployment describing itself to a reader
+ * who came for the content.
  */
 import { Outlet } from "@tanstack/react-router"
 import { SearchLink } from "#/components/DocLink"
 import Header from "#/components/Header"
 import Sidebar from "#/components/Sidebar"
-import { SITE_TAGLINE } from "#/lib/site"
+import { SITE_NAME, SITE_TAGLINE } from "#/lib/site"
 
 export function Shell() {
 	return (
 		<>
+			{/*
+			 * The announcement target. Kept in the tree (not `display: none`) so a
+			 * live region that receives text is still announced; `hidden` on the
+			 * wrapper is the accessible way to hide it from sight.
+			 */}
 			<div hidden>
 				<div id="a11y-live-region" aria-live="polite" aria-atomic="true" />
 			</div>
 
 			<Header />
 
-			<div className="mx-auto max-w-7xl w-full flex-1 flex flex-col">
-				<div className="flex flex-1">
-					<aside className="no-print hidden lg:block w-72 shrink-0 border-r border-[var(--border-color)] sticky top-14 h-[calc(100vh-3.5rem)] overflow-y-auto bg-[var(--bg-app)]">
-						<Sidebar />
-					</aside>
-					<main className="flex-1 min-w-0">
-						<div className="px-4 sm:px-8 py-8 sm:py-10 print:p-0 print:m-0 print:max-w-none max-w-4xl mx-auto xl:max-w-5xl">
-							<Outlet />
-						</div>
-					</main>
-				</div>
+			<div className="mx-auto flex w-full max-w-7xl flex-1">
+				<aside className="no-print sticky top-14 hidden h-[calc(100vh-3.5rem)] w-72 shrink-0 overflow-y-auto border-r border-[var(--border-color)] bg-[var(--bg-app)] lg:block">
+					<Sidebar />
+				</aside>
+
+				<main className="min-w-0 flex-1">
+					<div className="mx-auto max-w-4xl px-4 py-8 sm:px-8 sm:py-10 xl:max-w-5xl print:m-0 print:max-w-none print:p-0">
+						<Outlet />
+					</div>
+				</main>
 			</div>
 
-			<footer className="no-print border-t border-[var(--border-color)] bg-[var(--bg-surface)] py-5 text-xs text-[var(--text-muted)]">
-				<div className="mx-auto max-w-7xl px-4 sm:px-8 flex flex-col sm:flex-row items-center justify-between gap-3">
-					<p className="text-[var(--text-muted)] text-center sm:text-left">
+			<footer className="no-print border-t border-[var(--border-color)] bg-[var(--bg-surface)] py-6 text-xs text-[var(--text-muted)]">
+				<div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 sm:flex-row sm:px-8">
+					<p className="text-center text-[var(--text-muted)] sm:text-left">
+						<span className="font-semibold text-[var(--text-primary)]">
+							{SITE_NAME}
+						</span>
+						<span className="mx-1.5 text-[var(--border-strong)]">·</span>
 						{SITE_TAGLINE}
 					</p>
 
-					<nav className="flex items-center gap-4 text-[11px] shrink-0">
+					<nav
+						aria-label="Footer"
+						className="flex shrink-0 items-center gap-3 font-mono text-[11px]"
+					>
 						<a
 							href="/docs"
-							className="hover:text-[var(--text-primary)] transition-colors"
+							className="transition-colors hover:text-[var(--text-primary)]"
 						>
 							Browse
 						</a>
-						<span className="text-[var(--border-color)]">·</span>
-						<SearchLink className="hover:text-[var(--text-primary)] transition-colors">
+						<span aria-hidden className="text-[var(--border-strong)]">
+							/
+						</span>
+						<SearchLink className="transition-colors hover:text-[var(--text-primary)]">
 							Search
 						</SearchLink>
-						<span className="text-[var(--border-color)]">·</span>
+						<span aria-hidden className="text-[var(--border-strong)]">
+							/
+						</span>
 						<a
 							href="/export/pdf"
-							className="hover:text-[var(--text-primary)] transition-colors"
+							className="transition-colors hover:text-[var(--text-primary)]"
 						>
-							Print view
+							Print
 						</a>
 					</nav>
 				</div>

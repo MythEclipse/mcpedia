@@ -1,31 +1,28 @@
 /**
  * The home page (`/`).
  *
- * Ported from app/page.tsx. The structural change is one line: where the Next
- * server component awaited `listDocuments()` and `listSections()` from
- * @mcpedia/core in-process, this reads the same two procedures over oRPC via
- * the query hooks.
+ * ## WHAT IT IS NOW
  *
- * ## WHAT THIS PAGE NO LONGER RENDERS, AND WHY
+ * A door into the corpus, in four movements: what this is and how to search it;
+ * how much is in it; what it covers; what changed recently. It used to be a
+ * landing page for the deployment — a hero addressed to agents, a metric derived
+ * from a tool count, an interactive architecture diagram, and copy-paste client
+ * configs. A reader who arrived for a document had to scroll past all of it.
  *
- * It used to be a landing page for the deployment rather than a door into the
- * corpus: a hero addressed to AI agents, a metric derived from the tool count
- * of a protocol gateway, an interactive architecture diagram of the services,
- * and an integration section holding copy-paste client configs. A reader who
- * arrived for a document had to scroll past all of it.
+ * ## WHY THE SEARCH BOX IS A FORM
  *
- * The diagram and the config block are gone from the page. Both described how
- * the site is built rather than what is in it, and the config block in
- * particular was instructions for connecting a tool, not reading material.
- * Their components went with them; InteractiveTopology and McpConfigSnippet are
- * deleted rather than left unrendered, and src/lib/mcp-tools.ts — the constant
- * that only existed to keep the topology's tool count honest — went with them.
- * The gateway and its tools are untouched: this is a change to the web app.
+ * `<form action="/search" method="get">` with `name="q"` is the no-JavaScript
+ * path: the browser performs the GET and the query lands in the URL. With
+ * scripting, the submit handler intercepts and asks the router instead, so the
+ * query cache survives. One control, both behaviours, no feature detection.
  *
- * What is left is the shape a wiki actually has: what this is, how to search it,
- * what it covers, and what changed recently.
+ * ## WHY THE SECTION CARDS ARE A GRID AND THE RECENT LIST IS A GRID TOO
+ *
+ * They are different questions. The section grid answers "what is in here",
+ * which is a map and wants to be scanned. The recent list answers "what is new",
+ * which is a feed and wants to be read top-left to bottom-right. Same visual
+ * weight, different reading order — so they are two blocks, not one list.
  */
-
 import { useNavigate } from "@tanstack/react-router"
 import {
 	ArrowRight,
@@ -41,6 +38,7 @@ import {
 import { useState } from "react"
 import { DocLink, SearchLink } from "#/components/DocLink"
 import SearchBar from "#/components/SearchBar"
+import { Chip, Eyebrow, LinkButton } from "#/components/ui"
 import { useDocumentsQuery, useSectionsQuery } from "#/lib/queries"
 import type { DocSummary } from "#/lib/shape"
 import {
@@ -54,11 +52,11 @@ import { SITE_NAME, SITE_TAGLINE } from "#/lib/site"
 import { countUniqueTags } from "#/routes/dashboard-data"
 
 /**
- * The first five entries of a section, rendered as an indented file tree.
+ * The first five entries of a section, as an indented list.
  *
- * `buildFolderTree` is shared with the sidebar and the section page; the Next
+ * `buildFolderTree` is shared with the sidebar and the section page. The Next
  * home page had its own copy with a subtly different leaf rule, which is why
- * this is now one function rather than three.
+ * this is one function now rather than three.
  */
 function SectionTree({
 	section,
@@ -68,37 +66,29 @@ function SectionTree({
 	docs: DocSummary[]
 }) {
 	const tree = buildFolderTree(docsInSection(docs, section), section)
-	return tree.length > 0 ? (
-		<TreeList nodes={tree} />
-	) : (
-		<p className="text-xs text-[var(--text-dim)] pl-2">No documents</p>
-	)
-}
-
-function TreeList({ nodes }: { nodes: ReturnType<typeof buildFolderTree> }) {
+	if (tree.length === 0) {
+		return (
+			<p className="py-1 font-mono text-[11px] text-[var(--text-dim)]">
+				No pages
+			</p>
+		)
+	}
 	return (
-		<ul className="space-y-1">
-			{nodes.slice(0, 5).map((node) => (
+		<ul className="space-y-px">
+			{tree.slice(0, 5).map((node) => (
 				<li key={node.slug}>
 					<DocLink
 						to={node.slug}
-						className="flex items-center gap-2 text-xs py-1 px-2 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors group"
-						title={node.title}
+						title={node.title || node.name}
+						className="group flex items-center gap-1.5 rounded-[var(--radius)] px-1 py-1 text-[11px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
 					>
-						<span className="shrink-0 text-[var(--text-dim)] group-hover:text-[var(--text-primary)] transition-colors">
-							{node.isLeaf && node.children.length === 0 ? (
-								<FileText className="w-3.5 h-3.5" />
-							) : (
-								<Folder className="w-3.5 h-3.5" />
-							)}
-						</span>
+						{node.isLeaf && node.children.length === 0 ? (
+							<FileText className="h-3 w-3 shrink-0 text-[var(--text-dim)]" />
+						) : (
+							<Folder className="h-3 w-3 shrink-0 text-[var(--text-dim)]" />
+						)}
 						<span className="truncate">{node.title || node.name}</span>
 					</DocLink>
-					{node.children.length > 0 && (
-						<div className="ml-3 border-l border-[var(--border-color)] pl-2 mt-0.5">
-							<TreeList nodes={node.children} />
-						</div>
-					)}
 				</li>
 			))}
 		</ul>
@@ -113,34 +103,28 @@ export function HomePage() {
 
 	// The hero search box is a doorway to /search, not a second search
 	// implementation: it navigates with `?q=`, where the real console owns
-	// debouncing, modes and results. A wiki's front page should let a reader
-	// type immediately without the front page also having to answer.
+	// debouncing, modes and results.
 	const [query, setQuery] = useState("")
 
-	// Both lists gate the same page; one spinner covers either being in flight.
 	const loading = docsPending || sectionsPending
 	const recent = byUpdatedDesc(all).slice(0, 6)
 
 	return (
-		<div className="space-y-14">
+		<div className="space-y-16">
+			{/* ---------------------------------------------------------- hero */}
 			<section className="pt-2">
-				<h1 className="text-3xl sm:text-4xl font-bold text-[var(--text-primary)] tracking-tight mb-2">
+				<h1 className="mb-2 text-3xl font-bold tracking-tight text-[var(--text-primary)] sm:text-4xl">
 					{SITE_NAME}
 				</h1>
-				<p className="text-sm text-[var(--text-muted)] leading-relaxed mb-6">
+				<p className="mb-7 max-w-2xl text-sm leading-relaxed text-[var(--text-muted)]">
 					{SITE_TAGLINE}
 				</p>
 
 				<form
 					action="/search"
 					method="get"
-					className="max-w-2xl mb-6"
+					className="mb-6 max-w-2xl"
 					onSubmit={(e) => {
-						// The form exists for the no-scripting path, where the browser
-						// performs the GET and `name="q"` is what puts the query in the
-						// URL. With scripting, the router handles the same navigation
-						// client-side so the query cache is not thrown away — and an
-						// empty box must not navigate at all.
 						e.preventDefault()
 						const q = query.trim()
 						if (!q) return
@@ -157,143 +141,145 @@ export function HomePage() {
 					<input type="hidden" name="mode" value="hybrid" />
 				</form>
 
-				<div className="flex flex-wrap items-center gap-3">
+				<div className="flex flex-wrap items-center gap-2">
 					<DocLink
 						to="docs"
-						className="inline-flex items-center gap-2 px-4 py-2 bg-[var(--brand)] hover:opacity-90 text-[var(--brand-fg)] rounded-lg font-semibold text-sm transition-all shadow-xs cursor-pointer"
+						className="inline-flex h-9 items-center gap-2 rounded-[var(--radius)] border border-[var(--brand)] bg-[var(--brand)] px-3.5 text-xs font-semibold text-[var(--brand-fg)] transition-colors hover:border-[var(--brand-hover)] hover:bg-[var(--brand-hover)]"
 					>
-						<BookOpen className="w-4 h-4" />
+						<BookOpen className="h-4 w-4" />
 						<span>Browse all pages</span>
-						<ArrowRight className="w-4 h-4 ml-0.5" />
+						<ArrowRight className="h-3.5 w-3.5" />
 					</DocLink>
 
-					<SearchLink className="inline-flex items-center gap-2 px-4 py-2 bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-color)] hover:border-[var(--text-muted)] text-[var(--text-primary)] rounded-lg font-semibold text-sm transition-colors shadow-xs">
-						<Search className="w-4 h-4 text-[var(--text-muted)]" />
+					<SearchLink className="inline-flex h-9 items-center gap-2 rounded-[var(--radius)] border border-[var(--border-color)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]">
+						<Search className="h-4 w-4 text-[var(--text-muted)]" />
 						<span>Search</span>
 					</SearchLink>
 
-					<a
-						href="/create"
-						className="inline-flex items-center gap-1.5 px-3 py-2 bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg text-sm transition-colors shadow-xs"
-					>
-						<Plus className="w-4 h-4" />
+					<LinkButton href="/create" variant="ghost" size="md">
+						<Plus className="h-4 w-4" />
 						<span>New page</span>
-					</a>
+					</LinkButton>
 				</div>
 			</section>
 
-			<section>
-				<div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 sm:p-5 bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl shadow-xs">
-					<Metric
-						icon={<FileText className="w-4 h-4" />}
-						value={loading ? "—" : String(all.length)}
-						label="Pages"
-					/>
-					<Metric
-						icon={<Layers className="w-4 h-4" />}
-						value={loading ? "—" : String(sections.length)}
-						label="Sections"
-					/>
-					<Metric
-						icon={<Tag className="w-4 h-4" />}
-						value={loading ? "—" : String(countUniqueTags(all))}
-						label="Tags"
-					/>
-				</div>
+			{/* ------------------------------------------------------- metrics */}
+			{/*
+			 * A single rule-separated row, not three cards. Three bordered boxes
+			 * each holding one number is the most generic shape a dashboard can
+			 * take; one row of label/value pairs reads as a masthead and takes a
+			 * third of the vertical space.
+			 */}
+			<section className="grid grid-cols-3 divide-x divide-[var(--border-color)] border-y border-[var(--border-color)] py-5">
+				<Metric
+					icon={<FileText className="h-3.5 w-3.5" />}
+					value={loading ? "—" : String(all.length)}
+					label="Pages"
+				/>
+				<Metric
+					icon={<Layers className="h-3.5 w-3.5" />}
+					value={loading ? "—" : String(sections.length)}
+					label="Sections"
+				/>
+				<Metric
+					icon={<Tag className="h-3.5 w-3.5" />}
+					value={loading ? "—" : String(countUniqueTags(all))}
+					label="Tags"
+				/>
 			</section>
 
+			{/* ------------------------------------------------------ sections */}
 			<section>
-				<div className="flex items-center justify-between mb-5">
-					<div className="flex items-center gap-2">
-						<Layers className="w-4 h-4 text-[var(--text-muted)]" />
-						<h2 className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider font-mono">
-							Browse by section
-						</h2>
-					</div>
-				</div>
+				<Eyebrow icon={<Layers className="h-3 w-3" />} className="mb-4">
+					Browse by section
+				</Eyebrow>
 
-				<div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-					{sections.map((s) => (
-						<div
-							key={s.id}
-							className="group flex flex-col justify-between bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-color)] hover:border-[var(--text-muted)] rounded-xl p-5 transition-all shadow-xs"
-						>
-							<div>
-								<div className="flex items-center justify-between gap-2 mb-3">
-									<span className="text-xl">{s.icon}</span>
-									<DocLink
-										to={s.id}
-										className="text-xs font-mono text-[var(--text-muted)] hover:text-[var(--text-primary)] font-semibold"
-									>
-										{docsInSection(all, s.id).length} pages →
-									</DocLink>
+				<div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+					{sections.map((s) => {
+						const count = docsInSection(all, s.id).length
+						return (
+							<div
+								key={s.id}
+								className="flex flex-col rounded-[var(--radius-lg)] border border-[var(--border-color)] bg-[var(--bg-surface)] p-4 transition-colors hover:border-[var(--border-strong)]"
+							>
+								<div className="mb-2.5 flex items-start justify-between gap-2">
+									<span aria-hidden className="text-lg leading-none">
+										{s.icon}
+									</span>
+									<Chip tone={count > 0 ? "accent" : "neutral"}>
+										{count} {count === 1 ? "page" : "pages"}
+									</Chip>
 								</div>
-								<h3 className="font-bold text-sm text-[var(--text-primary)] mb-1">
+
+								<DocLink
+									to={s.id}
+									className="text-sm font-semibold text-[var(--text-primary)] hover:underline"
+								>
 									{s.label}
-								</h3>
+								</DocLink>
 								{s.desc && (
-									<p className="text-xs text-[var(--text-muted)] mb-4 line-clamp-2 leading-relaxed">
+									<p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
 										{s.desc}
 									</p>
 								)}
-							</div>
 
-							<div className="pt-3 border-t border-[var(--border-color)]">
-								<SectionTree section={s.id} docs={all} />
+								<div className="mt-3 border-t border-[var(--border-subtle)] pt-2.5">
+									<SectionTree section={s.id} docs={all} />
+								</div>
 							</div>
-						</div>
-					))}
+						)
+					})}
 				</div>
 			</section>
 
+			{/* -------------------------------------------------------- recent */}
 			{recent.length > 0 && (
 				<section>
-					<div className="flex items-center justify-between mb-5">
-						<div className="flex items-center gap-2">
-							<Clock className="w-4 h-4 text-[var(--text-muted)]" />
-							<h2 className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider font-mono">
-								Recently updated
-							</h2>
-						</div>
+					<div className="mb-4 flex items-center justify-between">
+						<Eyebrow icon={<Clock className="h-3 w-3" />}>
+							Recently updated
+						</Eyebrow>
 						<DocLink
 							to="docs"
-							className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] font-semibold flex items-center gap-1 font-mono"
+							className="flex items-center gap-1 font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
 						>
-							<span>View all ({all.length})</span>
-							<ArrowRight className="w-3 h-3" />
+							<span>All {all.length}</span>
+							<ArrowRight className="h-3 w-3" />
 						</DocLink>
 					</div>
 
-					<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+					<div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
 						{recent.map((d) => {
-							const info = sectionMeta(d.section)
+							const info = sectionMeta(d.section, sections)
 							return (
 								<DocLink
 									key={d.slug}
 									to={d.slug}
-									className="group block bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-color)] hover:border-[var(--text-muted)] rounded-xl p-4.5 transition-all shadow-xs"
+									className="group rounded-[var(--radius-lg)] border border-[var(--border-color)] bg-[var(--bg-surface)] p-3.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-hover)]"
 								>
-									<div className="flex items-center justify-between gap-2 mb-2">
-										<span className="text-[11px] font-mono font-semibold text-[var(--text-muted)] uppercase flex items-center gap-1">
-											<span>{info.icon}</span>
-											<span>{d.section}</span>
+									<div className="mb-2 flex items-center justify-between gap-2">
+										<span className="flex items-center gap-1 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-muted)]">
+											<span aria-hidden>{info.icon}</span>
+											<span>{info.label}</span>
 										</span>
-										<time className="text-[11px] text-[var(--text-dim)] font-mono">
+										<time className="shrink-0 font-mono text-[11px] text-[var(--text-dim)]">
 											{new Date(d.updatedAt).toLocaleDateString(undefined, {
 												month: "short",
 												day: "numeric",
 											})}
 										</time>
 									</div>
-									<h3 className="font-semibold text-sm text-[var(--text-primary)] group-hover:underline line-clamp-1 mb-2">
+
+									<h3 className="mb-2 truncate text-[13px] font-semibold text-[var(--text-primary)] group-hover:underline">
 										{d.title}
 									</h3>
+
 									{d.tags.length > 0 && (
-										<div className="flex flex-wrap gap-1 mt-2.5">
+										<div className="flex flex-wrap gap-1">
 											{d.tags.slice(0, 3).map((t) => (
 												<span
 													key={t}
-													className="text-[10px] px-1.5 py-0.2 bg-[var(--bg-elevated)] border border-[var(--border-color)] rounded text-[var(--text-muted)] font-mono"
+													className="font-mono text-[10px] text-[var(--text-dim)]"
 												>
 													#{t}
 												</span>
@@ -310,6 +296,13 @@ export function HomePage() {
 	)
 }
 
+/**
+ * One number in the masthead row.
+ *
+ * The value is mono and the label is mono-uppercase, so the three columns align
+ * on their baselines regardless of the digits — which is the whole reason a
+ * metric row reads as a masthead rather than as three unrelated boxes.
+ */
 function Metric({
 	icon,
 	value,
@@ -320,18 +313,16 @@ function Metric({
 	label: string
 }) {
 	return (
-		<div className="flex items-center gap-3">
-			<div className="p-2 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-color)]">
+		<div className="flex flex-col items-center gap-0.5 px-2 first:pl-0 last:pr-0 sm:flex-row sm:items-baseline sm:justify-center sm:gap-2">
+			<span className="text-[var(--text-dim)]" aria-hidden>
 				{icon}
-			</div>
-			<div>
-				<div className="text-xl font-bold text-[var(--text-primary)] font-mono">
-					{value}
-				</div>
-				<div className="text-[11px] text-[var(--text-muted)] font-mono">
-					{label}
-				</div>
-			</div>
+			</span>
+			<span className="font-mono text-xl font-semibold tabular-nums text-[var(--text-primary)]">
+				{value}
+			</span>
+			<span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-muted)]">
+				{label}
+			</span>
 		</div>
 	)
 }

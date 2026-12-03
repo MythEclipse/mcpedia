@@ -87,11 +87,14 @@ export function InlineExport({
 	if (isPending) {
 		return (
 			<div
-				className="flex items-center justify-center gap-3 py-16 text-[var(--text-muted)] text-xs font-mono"
+				className="flex items-center justify-center gap-2.5 py-20 font-mono text-[11px] text-[var(--text-muted)]"
 				role="status"
 				aria-live="polite"
 			>
-				<div className="w-4 h-4 border-2 border-[var(--text-muted)] border-t-transparent rounded-full animate-spin" />
+				<span
+					aria-hidden
+					className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[var(--text-muted)] border-t-transparent"
+				/>
 				<span>Preparing export…</span>
 			</div>
 		)

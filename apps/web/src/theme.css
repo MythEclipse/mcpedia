@@ -1,27 +1,30 @@
 /*
- * MCPedia design tokens, base layer, prose, syntax highlighting, and the print
- * stylesheet.
+ * Design tokens, base layer, prose, syntax highlighting, the ui-sdk bridge, and
+ * the print stylesheet.
  *
- * ## WHY THIS FILE EXISTS AT ALL
+ * ## THE DESIGN LANGUAGE
  *
- * This is the content of `app/globals.css` — the Next app's single stylesheet —
- * recovered into the SPA. That file was deleted along with the Next tree, and
- * `styles.css` was left as a 13-line Tailwind entry that only imported Tailwind
- * itself. The result was not "unstyled-ish": EVERY component in src/ styles
- * itself with `bg-[var(--bg-surface)]`-style classes, so with the tokens gone
- * those classes resolved to nothing. The built stylesheet contained ZERO
- * occurrences of `--brand` or `--bg-app`, no `.prose`, no `.hljs-*`, and no
- * `@media print` block. Measured on the deployed bundle
- * (assets/index-M2yxFgZd.css), not inferred.
+ * "Ledger": an archival record, not a product surface.
  *
- * ## WHY IT IS A SEPARATE FILE FROM styles.css
+ *   - Two materials only. Paper (a warm off-white) and ink (a blue-black). Dark
+ *     mode is the same two materials inverted, not a second palette.
+ *   - One accent, copper, and it is a SIGNAL: it marks the live thing (the
+ *     current page, a pending job, the focused control) and nothing else. A
+ *     second accent would make it decoration.
+ *   - Geometry is sharp. Radii stay at or under 4px except where a control is
+ *     pill-shaped on purpose (segmented controls, chips), because a 12px radius
+ *     on every box is what makes an interface read as a template.
+ *   - Structure is drawn with hairlines and with spacing, not with drop
+ *     shadows. There is exactly one elevation token and it is nearly invisible.
+ *   - Telemetry (counts, slugs, timestamps, status) is monospace and uppercase;
+ *     prose is the sans face. That split is what makes a dense page readable.
  *
- * `styles.css` is the Tailwind entry: `@import "tailwindcss"` plus the
- * typography plugin. Those two directives must appear once, in the file Vite
- * feeds to @tailwindcss/vite's transform. Everything below is ordinary CSS that
- * Tailwind does not need to generate, so it lives here and is imported — which
- * also keeps the Tailwind wiring readable at a glance instead of buried under
- * 700 lines of tokens.
+ * ## WHY THE TOKENS ARE CSS VARIABLES AT ALL
+ *
+ * Every component styles itself with `bg-[var(--bg-surface)]`-style utilities
+ * and every interactive primitive from @ui-sdk takes a `className`. A hex value
+ * written into a component is a colour that cannot respond to the theme, so the
+ * rule for this tree is: components name tokens, this file defines them.
  *
  * ## WHY THE PRINT BLOCK IS STILL HERE, AND STILL MATTERS
  *
@@ -33,124 +36,191 @@
  * chrome, at screen sizes, with the toolbar in the middle of page 1.
  */
 
+/* Light mode: paper and ink. */
 /*
-  MCPedia Design Philosophy: Archival Precision & Technical Monolith
-  - Strict monochromatic foundation (Graphite, Zinc, Charcoal)
-  - Zero decorative AI gradients or blurred blobs
-  - Typographic hierarchy: Strong contrast, razor-sharp hairline borders, monospace telemetry
-  - Functional signal indicators (Status Green, Alert Amber, Critical Coral)
-*/
-
-/* Light mode defaults (:root) - Technical Paper / Archival Slate */
-:root {
+ * `:root, .print-container` — the LIGHT palette is declared on two elements.
+ *
+ * `.print-container` is the export sheet: a preview of the printed page, which
+ * is white no matter what the screen theme is. Without this, the sheet in dark
+ * mode inherited `--text-secondary` (a light grey) and rendered body text at
+ * 1.6:1 on its own white background — unreadable on screen, while the printed
+ * output was fine because `@media print` forced dark ink separately. A preview
+ * that disagrees with the print is worse than no preview.
+ *
+ * Re-declaring the tokens on the sheet rather than overriding colours downstream
+ * is what keeps this honest: every rule inside — `.prose`, `.callout`, the
+ * tables, the code blocks — already reads these variables, so they all flip back
+ * to dark ink at once, with no `!important` and no per-element exception list.
+ * Custom properties are inherited, so a declaration on the element beats the one
+ * `html.dark` sets on an ancestor.
+ */
+:root,
+.print-container {
 	color-scheme: light;
-	--bg-app: #f9fafb;
-	--bg-surface: #ffffff;
-	--bg-surface-hover: #f3f4f6;
-	--bg-elevated: #f3f4f6;
-	--bg-elevated-hover: #e5e7eb;
-	--border-color: #e5e7eb;
-	--border-subtle: #f3f4f6;
-	--border-card: #e5e7eb;
 
-	--text-primary: #111827;
-	--text-secondary: #374151;
+	/* Surfaces, in reading order from furthest back to closest. */
+	--bg-app: #f7f5f0;
+	--bg-surface: #fffefb;
+	--bg-surface-hover: #f2efe8;
+	--bg-elevated: #f2efe8;
+	--bg-elevated-hover: #e8e4db;
+	--bg-inset: #eeeae1;
+
+	/* Hairlines. Three weights, because a page needs hierarchy in its rules. */
+	--border-color: #ddd8cc;
+	--border-subtle: #eae6dd;
+	--border-strong: #b9b2a2;
+	--border-card: #ddd8cc;
+
+	/* Ink. */
+	--text-primary: #14161c;
+	--text-secondary: #3d424f;
 	--text-muted: #6b7280;
-	--text-dim: #9ca3af;
+	--text-dim: #9aa0ab;
 
-	/* Accent: Precision Technical Ink */
-	--brand: #18181b;
-	--brand-hover: #27272a;
-	--brand-fg: #ffffff;
-	--accent: #2563eb;
-	--accent-hover: #1d4ed8;
+	/* The one accent. Copper, used only for signal. */
+	--accent: #a2521f;
+	--accent-hover: #83400f;
+	--accent-soft: rgba(162, 82, 31, 0.1);
+	--accent-fg: #fffefb;
 
-	--nav-bg: rgba(255, 255, 255, 0.92);
+	/* Primary action surface. Ink, not the accent — see the note above. */
+	--brand: #1b1f28;
+	--brand-hover: #2b313d;
+	--brand-fg: #fbfaf6;
 
-	/* Code & Syntax (Light Mode) */
-	--code-bg: #f3f4f6;
-	--code-block-bg: #f8fafc;
-	--code-header-bg: #f1f5f9;
-	--border-code: #e2e8f0;
-	--code-button-bg: #ffffff;
-	--code-button-hover-bg: #e2e8f0;
-	--pre-text: #1e293b;
-	--code-inline-bg: #f1f5f9;
-	--code-inline-text: #0f172a;
-	--code-inline-border: #e2e8f0;
+	/* Status. Signal colours, deliberately desaturated to sit beside copper. */
+	--ok: #2f6b46;
+	--ok-soft: rgba(47, 107, 70, 0.1);
+	--warn: #8a5a10;
+	--warn-soft: rgba(138, 90, 16, 0.12);
+	--danger: #9c2f2f;
+	--danger-soft: rgba(156, 47, 47, 0.1);
+	--info: #2b5270;
+	--info-soft: rgba(43, 82, 112, 0.1);
 
-	--table-zebra: rgba(243, 244, 246, 0.5);
-	--scrollbar-thumb: #d1d5db;
-	--scrollbar-thumb-hover: #9ca3af;
-	--shadow-card: 0 1px 2px 0 rgba(0, 0, 0, 0.04);
+	/* Focus. A ring, never a border replacement. */
+	--ring: rgba(162, 82, 31, 0.45);
 
-	/* Syntax Highlighting */
-	--hl-keyword: #cf222e;
-	--hl-string: #0a3069;
-	--hl-title: #6f42c1;
-	--hl-attr: #953800;
-	--hl-number: #0550ae;
-	--hl-comment: #6e7781;
-	--hl-builtin: #0969da;
-	--hl-operator: #57606a;
-	--hl-variable: #953800;
-	--hl-meta: #6e7781;
+	--nav-bg: rgba(247, 245, 240, 0.88);
+
+	/*
+	 * The dim behind a modal layer. A token, not a literal, because the scrim is
+	 * a MATERIAL decision — it is the page seen through a smoked sheet — and it
+	 * must darken identically over paper and over ink.
+	 */
+	--scrim: rgba(20, 22, 28, 0.5);
+
+	/* Code & syntax. */
+	--code-bg: #f2efe8;
+	--code-block-bg: #fbf9f4;
+	--code-header-bg: #f2efe8;
+	--border-code: #ddd8cc;
+	--code-button-bg: #fffefb;
+	--code-button-hover-bg: #e8e4db;
+	--pre-text: #23262e;
+	--code-inline-bg: #f0ece3;
+	--code-inline-text: #1b1f28;
+	--code-inline-border: #ddd8cc;
+
+	--table-zebra: rgba(20, 22, 28, 0.022);
+	--scrollbar-thumb: #cfc9ba;
+	--scrollbar-thumb-hover: #b0a894;
+
+	/* Exactly one elevation, and it is nearly invisible. */
+	--shadow-card: 0 1px 0 0 rgba(20, 22, 28, 0.04);
+	--shadow-pop: 0 12px 32px -12px rgba(20, 22, 28, 0.22);
+
+	/* Geometry. */
+	--radius: 3px;
+	--radius-lg: 4px;
+	--radius-pill: 999px;
+
+	/* Syntax highlighting. */
+	--hl-keyword: #9c2f2f;
+	--hl-string: #2f6b46;
+	--hl-title: #5b3a8c;
+	--hl-attr: #8a5a10;
+	--hl-number: #2b5270;
+	--hl-comment: #8a8f9a;
+	--hl-builtin: #2b5270;
+	--hl-operator: #5c6270;
+	--hl-variable: #8a5a10;
+	--hl-meta: #8a8f9a;
 }
 
-/* Dark mode overrides (html.dark) - Deep Basalt / Precision Carbon */
+/* Dark mode: the same two materials, inverted. */
 html.dark {
 	color-scheme: dark;
-	--bg-app: #090a0c;
-	--bg-surface: #101216;
-	--bg-surface-hover: #16181f;
-	--bg-elevated: #161920;
-	--bg-elevated-hover: #1e222b;
-	--border-color: #222630;
-	--border-subtle: #181b22;
-	--border-card: #222630;
 
-	--text-primary: #f3f4f6;
-	--text-secondary: #d1d5db;
-	--text-muted: #9ca3af;
-	--text-dim: #6b7280;
+	--bg-app: #101216;
+	--bg-surface: #16181d;
+	--bg-surface-hover: #1c1f26;
+	--bg-elevated: #1c1f26;
+	--bg-elevated-hover: #252932;
+	--bg-inset: #131519;
 
-	/* Accent: Monolithic Snow Ink */
-	--brand: #f3f4f6;
+	--border-color: #272b34;
+	--border-subtle: #1f222a;
+	--border-strong: #3b414d;
+	--border-card: #272b34;
+
+	--text-primary: #f2f0ea;
+	--text-secondary: #c2c6cf;
+	--text-muted: #8f95a1;
+	--text-dim: #666c78;
+
+	--accent: #e08a4c;
+	--accent-hover: #f0a468;
+	--accent-soft: rgba(224, 138, 76, 0.14);
+	--accent-fg: #101216;
+
+	--brand: #f2f0ea;
 	--brand-hover: #ffffff;
-	--brand-fg: #090a0c;
-	--accent: #60a5fa;
-	--accent-hover: #93c5fd;
+	--brand-fg: #101216;
 
-	--nav-bg: rgba(9, 10, 12, 0.9);
+	--ok: #6fbf8f;
+	--ok-soft: rgba(111, 191, 143, 0.13);
+	--warn: #d9a34a;
+	--warn-soft: rgba(217, 163, 74, 0.14);
+	--danger: #e5797a;
+	--danger-soft: rgba(229, 121, 122, 0.14);
+	--info: #7eaed0;
+	--info-soft: rgba(126, 174, 208, 0.13);
 
-	/* Code & Syntax (Dark Mode) */
-	--code-bg: #0c0e12;
-	--code-block-bg: #0c0e12;
-	--code-header-bg: #14171d;
-	--border-code: #222630;
-	--code-button-bg: #181b22;
-	--code-button-hover-bg: #222630;
-	--pre-text: #e5e7eb;
-	--code-inline-bg: #161920;
-	--code-inline-text: #e5e7eb;
-	--code-inline-border: #222630;
+	--ring: rgba(224, 138, 76, 0.5);
 
-	--table-zebra: rgba(255, 255, 255, 0.015);
-	--scrollbar-thumb: #222630;
-	--scrollbar-thumb-hover: #374151;
+	--nav-bg: rgba(16, 18, 22, 0.88);
+	--scrim: rgba(0, 0, 0, 0.62);
+
+	--code-bg: #131519;
+	--code-block-bg: #131519;
+	--code-header-bg: #1a1d23;
+	--border-code: #272b34;
+	--code-button-bg: #1c1f26;
+	--code-button-hover-bg: #272b34;
+	--pre-text: #dcdfe5;
+	--code-inline-bg: #1c1f26;
+	--code-inline-text: #e8e6e0;
+	--code-inline-border: #272b34;
+
+	--table-zebra: rgba(255, 255, 255, 0.018);
+	--scrollbar-thumb: #2b2f39;
+	--scrollbar-thumb-hover: #3b414d;
+
 	--shadow-card: none;
+	--shadow-pop: 0 16px 40px -16px rgba(0, 0, 0, 0.7);
 
-	/* Syntax Highlighting */
-	--hl-keyword: #ff7b72;
-	--hl-string: #a5d6ff;
-	--hl-title: #d2a8ff;
-	--hl-attr: #ffa657;
-	--hl-number: #79c0ff;
-	--hl-comment: #8b949e;
-	--hl-builtin: #7ee787;
-	--hl-operator: #8b949e;
-	--hl-variable: #ffa657;
-	--hl-meta: #8b949e;
+	--hl-keyword: #e5797a;
+	--hl-string: #8fd0a8;
+	--hl-title: #c3a6f0;
+	--hl-attr: #d9a34a;
+	--hl-number: #7eaed0;
+	--hl-comment: #6b7280;
+	--hl-builtin: #7eaed0;
+	--hl-operator: #9aa0ab;
+	--hl-variable: #d9a34a;
+	--hl-meta: #6b7280;
 }
 
 /*
@@ -161,12 +231,6 @@ html.dark {
  * resolve them once at build time and emit static colour values — so a
  * `.dark`-mode swap of `--bg-app` would no longer reach any utility that used
  * the token, and dark mode would half-work.
- *
- * NOTE the omission of the original's `--border-code: var(--border-code);`
- * line. It was a self-reference: a custom property defined in terms of itself,
- * which is a cycle and computes to the guaranteed-invalid value. `--border-code`
- * is already declared in `:root`/`html.dark` above, so all the line could do was
- * break the variable it claimed to define. Dropped deliberately.
  */
 @theme inline {
 	--font-sans:
@@ -180,8 +244,10 @@ html.dark {
 	--color-surface-hover: var(--bg-surface-hover);
 	--color-elevated: var(--bg-elevated);
 	--color-elevated-hover: var(--bg-elevated-hover);
+	--color-inset: var(--bg-inset);
 	--color-border: var(--border-color);
 	--color-border-subtle: var(--border-subtle);
+	--color-border-strong: var(--border-strong);
 
 	--color-text-primary: var(--text-primary);
 	--color-text-secondary: var(--text-secondary);
@@ -192,6 +258,84 @@ html.dark {
 	--color-brand-hover: var(--brand-hover);
 	--color-accent: var(--accent);
 	--color-accent-hover: var(--accent-hover);
+	--color-ok: var(--ok);
+	--color-warn: var(--warn);
+	--color-danger: var(--danger);
+	--color-info: var(--info);
+
+	--radius-sharp: var(--radius);
+	--radius-sharp-lg: var(--radius-lg);
+}
+
+/*
+ * THE UI-SDK BRIDGE.
+ *
+ * @ui-sdk/react ships unstyled parts and reads its own `--ui-*` custom
+ * properties (declared in @ui-sdk/core/web.css). Left alone those resolve to
+ * the library's neutral defaults, which are a different grey than this palette
+ * — so a Select, a Dialog or a Tooltip would look like a foreign widget sitting
+ * inside a Ledger page.
+ *
+ * Rebinding the variables here, rather than restyling each part, means every
+ * primitive inherits the theme: dark mode, the copper focus ring, the hairline
+ * border weight, and the sharp radii all arrive without a single per-component
+ * override. `:root` is enough because these are the same custom properties the
+ * library itself sets at `:where(:root, :host)`, and `html.dark` re-binds them
+ * for the inverted palette.
+ */
+:root,
+html.dark {
+	--ui-background: var(--bg-surface);
+	--ui-foreground: var(--text-primary);
+	--ui-muted: var(--bg-elevated);
+	--ui-muted-foreground: var(--text-muted);
+	--ui-border: var(--border-color);
+	--ui-input: var(--border-color);
+	--ui-primary: var(--brand);
+	--ui-primary-foreground: var(--brand-fg);
+	--ui-destructive: var(--danger);
+	--ui-ring: var(--accent);
+	--ui-ring-border: var(--accent);
+	--ui-overlay: var(--nav-bg);
+	--ui-shadow: var(--shadow-pop);
+	--ui-radius: var(--radius);
+	--ui-spacing: 0.25rem;
+	--ui-font-size: 0.8125rem;
+	--ui-font-sans: var(--font-sans);
+	--ui-font-mono: var(--font-mono);
+}
+
+/*
+ * FIELD HEIGHT, AND WHY THIS OVERRIDE EXISTS AT ALL.
+ *
+ * @ui-sdk/core pins `height: calc(var(--ui-spacing) * 8)` — 32px — on every
+ * text field and select trigger. That number is a fixed box, not a minimum: a
+ * component that sets its own vertical padding gets a box whose content is
+ * TALLER than the box, and the browser clips the difference. With `py-2.5` and
+ * a 20px line-height the content needs 40px, so the top and bottom of every
+ * glyph were shaved by 4px and the caret sat high in the field.
+ *
+ * `height: auto` plus a minimum lets the padding decide the box while keeping a
+ * floor, so a field with no padding at all still has a hit target. The rule
+ * names `height` and `min-height` only — padding, colour and border still come
+ * from the utilities on each element, which is what keeps this a bridge and not
+ * a second component library.
+ *
+ * `min-width: 0` on the select trigger undoes the library's `min-width: 12rem`,
+ * which made a select refuse to be narrower than 192px inside a two-column
+ * form and pushed its column out of alignment with the text inputs beside it.
+ */
+[data-slot="input"],
+[data-slot="combobox-input"],
+[data-slot="autocomplete-input"],
+[data-slot="trigger-menu-input"],
+[data-slot="select-trigger"] {
+	height: auto;
+	min-height: calc(var(--ui-spacing) * 9);
+}
+
+[data-slot="select-trigger"] {
+	min-width: 0;
 }
 
 html {
@@ -211,10 +355,27 @@ body {
 	min-height: 100vh;
 }
 
+/*
+ * Focus.
+ *
+ * One rule, applied globally, because a control that draws its own outline is a
+ * control that can forget to. `:focus-visible` and not `:focus` — a mouse press
+ * on a button should not leave a ring behind.
+ */
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+::selection {
+	background: var(--accent);
+	color: var(--accent-fg);
+}
+
 /* Custom hairline scrollbar */
 ::-webkit-scrollbar {
-	width: 5px;
-	height: 5px;
+	width: 6px;
+	height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -223,7 +384,7 @@ body {
 
 ::-webkit-scrollbar-thumb {
 	background: var(--scrollbar-thumb);
-	border-radius: 2px;
+	border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -251,26 +412,32 @@ body {
 }
 
 .callout-tip {
-	border-left-color: #10b981;
-	background-color: rgba(16, 185, 129, 0.06);
+	border-left-color: var(--ok);
+	background-color: var(--ok-soft);
 }
 
 .callout-important {
-	border-left-color: #3b82f6;
-	background-color: rgba(59, 130, 246, 0.06);
+	border-left-color: var(--info);
+	background-color: var(--info-soft);
 }
 
 .callout-warning {
-	border-left-color: #f59e0b;
-	background-color: rgba(245, 158, 11, 0.06);
+	border-left-color: var(--warn);
+	background-color: var(--warn-soft);
 }
 
 .callout-caution {
-	border-left-color: #ef4444;
-	background-color: rgba(239, 68, 68, 0.06);
+	border-left-color: var(--danger);
+	background-color: var(--danger-soft);
 }
 
-/* Prose Typography */
+/*
+ * Prose Typography
+ *
+ * The typography plugin supplies the structure; these rules supply the palette
+ * and the tighter measure. `!important` is kept from the original because the
+ * plugin's own colour rules are more specific than a single class.
+ */
 .prose {
 	color: var(--text-secondary) !important;
 	max-width: 100% !important;
@@ -289,14 +456,15 @@ body {
 .prose a {
 	color: var(--text-primary) !important;
 	text-decoration: underline;
-	text-decoration-color: var(--border-color);
+	text-decoration-color: var(--border-strong);
 	text-underline-offset: 3px;
 	font-weight: 500;
 	transition: all 0.15s ease;
 }
 
 .prose a:hover {
-	text-decoration-color: var(--text-primary);
+	color: var(--accent) !important;
+	text-decoration-color: var(--accent);
 }
 
 .prose table {
@@ -376,7 +544,7 @@ body {
 }
 
 .prose blockquote {
-	border-left: 2px solid var(--text-muted);
+	border-left: 2px solid var(--border-strong);
 	background: var(--bg-elevated);
 	border-radius: 0 0.375rem 0.375rem 0;
 	margin: 1.5em 0;
@@ -459,14 +627,14 @@ body {
 }
 
 .hljs-addition {
-	color: #10b981;
-	background-color: rgba(16, 185, 129, 0.15);
+	color: var(--ok);
+	background-color: var(--ok-soft);
 	border-radius: 2px;
 }
 
 .hljs-deletion {
-	color: #ef4444;
-	background-color: rgba(239, 68, 68, 0.15);
+	color: var(--danger);
+	background-color: var(--danger-soft);
 	border-radius: 2px;
 }
 
@@ -494,7 +662,12 @@ body {
 	animation: fadeIn 0.18s ease-out forwards;
 }
 
-/* Print & PDF Export Stylesheet */
+/*
+ * Print & PDF Export Stylesheet
+ *
+ * This block is the PDF renderer. Nothing else turns the export view into a
+ * document — see the note at the top of this file.
+ */
 @media print {
 	@page {
 		size: A4 portrait;

@@ -9,7 +9,7 @@
  * worth this much structure: `sectionIdsFrom` is the only real logic in the
  * loader, and it has to be testable.
  */
-import type { SectionInfo } from "./api-client"
+import type { SectionInfo } from "./api"
 
 /** The section whose folder tree is fetched first, on entry to /create. */
 export const DEFAULT_SECTION = "docs"

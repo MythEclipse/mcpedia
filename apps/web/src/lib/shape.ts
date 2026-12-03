@@ -9,6 +9,26 @@
  *
  * These are the shapes the components consume. They deliberately keep the
  * field names the components already used, so no component body changed.
+ *
+ * ## WHY ONE MODULE AND NOT TWO
+ *
+ * This used to be `shape.ts` (view models) plus `shaping.ts` (queue flattening,
+ * tag aggregation, the search href) — the split dated from three sibling agents
+ * each writing their own transport, and it was not a distinction: both files
+ * were pure functions over wire data, neither imported the other, and a caller
+ * had to know which of two near-identically-named modules held the function it
+ * wanted. Merged here.
+ *
+ * The wire shapes genuinely differ from what the UI wants, which is the reason
+ * these functions exist at all:
+ *
+ *   queue.status   returns { queue, prefix, counts: { waiting, ... } }
+ *                 the Next route returned { waiting, ... } flat.
+ *                 -> flattenQueueCounts does that, in one place.
+ *
+ *   tags           has NO oRPC procedure at all. The Next app's /api/tags route
+ *                 aggregated client-side from the document list, and so does
+ *                 this. There is nothing to call.
  */
 import type { DocumentMeta, SectionInfo } from "@mcpedia/types"
 
@@ -637,4 +657,90 @@ export function customFieldEntries(
 /** The label shown for a custom field: "event_name" -> "Event name". */
 export function customFieldLabel(key: string): string {
 	return key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, " ")
+}
+
+/* ------------------------------------------------------------------------- *
+ * queue, tags, search links
+ *
+ * Wire shapes that need no document model: the queue counters the badge and
+ * dashboard strip render, the tag cloud aggregated from the document list, and
+ * the one place a /search URL is built.
+ * ------------------------------------------------------------------------- */
+
+/** Live queue counters, flattened from the API's nested payload. */
+export interface QueueCounts {
+	waiting: number
+	active: number
+	completed: number
+	failed: number
+	delayed: number
+}
+
+/** One row of the tag cloud. */
+export interface TagCount {
+	tag: string
+	count: number
+}
+
+/**
+ * Flatten the oRPC queue payload into the shape the badge and strip render.
+ *
+ * Pure and total on purpose: `counts` is missing whenever the API could not
+ * reach Redis, and the Next route degraded to zeroed counters in exactly that
+ * case rather than failing the render. Anything non-numeric becomes 0 so a
+ * surprise payload cannot render "NaN" in the UI.
+ */
+export function flattenQueueCounts(raw: unknown): QueueCounts {
+	const src =
+		typeof raw === "object" && raw !== null && "counts" in raw
+			? ((raw as { counts?: unknown }).counts ?? {})
+			: (raw ?? {})
+	const num = (key: keyof QueueCounts): number => {
+		const v = (src as Record<string, unknown>)[key]
+		const n = Number(v)
+		return Number.isFinite(n) ? n : 0
+	}
+	return {
+		waiting: num("waiting"),
+		active: num("active"),
+		completed: num("completed"),
+		failed: num("failed"),
+		delayed: num("delayed"),
+	}
+}
+
+/**
+ * Count tag occurrences across documents, most frequent first.
+ *
+ * `split(/[,\s]+/)` matches what the Next /api/tags route did, so the rendered
+ * cloud is unchanged. Ties break alphabetically so the output is stable between
+ * renders — otherwise the cloud reshuffles on every refetch.
+ */
+export function aggregateTags(docs: DocumentMeta[], limit = 30): TagCount[] {
+	const counts = new Map<string, number>()
+	for (const doc of docs) {
+		for (const raw of doc.tags ?? []) {
+			for (const tag of raw.split(/[,\s]+/)) {
+				const key = tag.trim()
+				if (!key) continue
+				counts.set(key, (counts.get(key) ?? 0) + 1)
+			}
+		}
+	}
+	return [...counts.entries()]
+		.map(([tag, count]) => ({ tag, count }))
+		.sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+		.slice(0, limit)
+}
+
+/**
+ * Build the /search href for a query string.
+ *
+ * Shared by the dashboard's tag links and TagCloud. Single source because the
+ * encoding is load-bearing and duplicated href builders drift: tags are
+ * user-authored and routinely contain "#" (fragment delimiter) and "&" (query
+ * separator), either of which silently truncates an unencoded query.
+ */
+export function searchHref(query: string): string {
+	return `/search?q=${encodeURIComponent(query)}`
 }
