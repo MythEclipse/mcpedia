@@ -1,3 +1,5 @@
+## [1.4.31](https://github.com/MythEclipse/mcpedia/compare/v1.4.30...v1.4.31) (2026-12-03)
+
 ## [1.4.30](https://github.com/MythEclipse/mcpedia/compare/v1.4.29...v1.4.30) (2026-11-17)
 
 
